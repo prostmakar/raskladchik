@@ -61,7 +61,7 @@
       const rate = tubeRate(raw.rates && raw.rates[thickness]);
       if (rate !== null) rates[thickness] = rate;
     }
-    return { base: nonNeg(raw.base, 3), metalRate: nonNeg(raw.metalRate, 0), rates };
+    return { base: nonNeg(raw.base, 1.75), multiplier: nonNeg(raw.multiplier, 3), rates };
   }
   function saveTube(prices) {
     try { root.localStorage.setItem(tubeKey, JSON.stringify(prices)); return true; } catch (e) { return false; }
@@ -73,21 +73,25 @@
     const deliveries = share(tubeWeights(parts), delivery);
     let offset = 0;
     const items = groups.map(group => {
-      const rate = tubeRate(group.rate), metalValue = tubeRate(group.metalValue);
-      const fixed = group.metalMode === 'fixed';
-      const metalShares = fixed ? share(tubeWeights(group.parts), metalValue) : [];
-      const details = group.parts.map((p, i) => {
-        const cut = rate === null ? null : p.length * p.qty * group.thickness * rate;
-        const metal = metalValue === null || (!fixed && metalValue > 0 && !(p.mass > 0)) ? null :
-          fixed ? metalShares[i] : metalValue * (p.mass || 0) * p.qty;
-        const shipment = delivery === null ? null : deliveries[offset];
-        offset++;
-        const total = cut === null || metal === null || shipment === null ? null : cut + metal + shipment;
-        return { ...p, cut, metal, delivery: shipment, total, unit: total === null ? null : total / p.qty };
+      const rate = tubeRate(group.rate), multiplier = tubeRate(group.multiplier), purchase = tubeRate(group.purchase);
+      const metalShares = share(tubeWeights(group.parts), purchase);
+      const amounts = (group.extras || []).map(work => String(work.amount).trim() === '' ? 0 : tubeRate(work.amount));
+      const extra = amounts.includes(null) ? null : amounts.reduce((sum, amount) => sum + amount, 0);
+      const costs = group.parts.map((p, i) => ({
+        ...p, cut: rate === null || multiplier === null ? null : p.length * p.qty * rate * multiplier,
+        metal: purchase === null ? null : metalShares[i], delivery: delivery === null ? null : deliveries[offset + i]
+      }));
+      offset += costs.length;
+      const weights = costs.map(p => p.cut + p.metal);
+      const extras = share(weights.some(w => w > 0) ? weights : costs.map(p => p.qty), extra);
+      const details = costs.map((p, i) => {
+        const work = extra === null ? null : extras[i];
+        const total = [p.cut, p.metal, p.delivery, work].includes(null) ? null : p.cut + p.metal + p.delivery + work;
+        return { ...p, extra: work, total, unit: total === null ? null : total / p.qty };
       });
-      return { label: group.label, details, cut: sumTube(details, 'cut'), metal: sumTube(details, 'metal'), total: sumTube(details, 'total') };
+      return { label: group.label, details, cut: sumTube(details, 'cut'), metal: sumTube(details, 'metal'), extra, total: sumTube(details, 'total') };
     });
-    return { items, delivery, cut: sumTube(items, 'cut'), metal: sumTube(items, 'metal'), total: sumTube(items, 'total') };
+    return { items, delivery, cut: sumTube(items, 'cut'), metal: sumTube(items, 'metal'), extra: sumTube(items, 'extra'), total: sumTube(items, 'total') };
   }
   const sumTube = (rows, key) => rows.some(row => row[key] === null) ? null : rows.reduce((sum, row) => sum + row[key], 0);
   const tube = { thicknesses: tubeThicknesses, rate: tubeRate, load: loadTube, save: saveTube, calculate: calculateTube };

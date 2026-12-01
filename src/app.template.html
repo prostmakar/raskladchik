@@ -492,6 +492,7 @@ tr.needr td{background:color-mix(in srgb, var(--warnbg) 45%, transparent)}
 <div class="wrap" id="appTube" hidden>
   <header>
     <h1><button class="home" data-go="home" title="К выбору: трубы или лист">←</button>Длина <span>реза</span> трубы <span class="projtag"></span></h1>
+    <button class="btn primary costbtn" id="tubeCost">Рассчитать</button>
     <div class="cutbar"><button class="btn" id="cutBtn">Раскрой трубы <em>ТЕСТ</em></button><button class="btn" id="cutDir" hidden title="">📂 Папка раскроя</button><button class="btn" id="cutZzx" hidden title="Перевести файлы раскроя в .zzx через TubesT">→ .zzx</button></div>
     <div class="tabs" id="tabs">
       <button data-t="parts" class="on">Детали<span class="cnt" id="cntParts"></span></button>
@@ -515,7 +516,6 @@ tr.needr td{background:color-mix(in srgb, var(--warnbg) 45%, transparent)}
       <span class="spacer"></span>
       <button class="btn" id="btnManual">+ Деталь вручную</button>
       <button class="btn" id="btnClear">Очистить</button>
-      <button class="btn primary" id="tubeCost">Рассчитать</button>
       <button class="btn primary" id="btnCsv">Сохранить в Excel</button>
     </div>
     <div class="tablebox">
@@ -540,7 +540,6 @@ tr.needr td{background:color-mix(in srgb, var(--warnbg) 45%, transparent)}
       <div class="fld"><span>Деловой остаток от, мм</span><input type="text" inputmode="decimal" class="nm" id="nBiz"></div>
       <label style="display:flex;gap:7px;align-items:center;font-size:14px;padding-bottom:7px;cursor:pointer"><input type="checkbox" id="nJoin"> Стыковать скосы (детали валетом, общий рез)</label>
       <span class="spacer"></span>
-      <button class="btn primary" id="tubeNestCost">Рассчитать</button>
       <button class="btn primary" id="btnNestCsv" title="Одна книга: детали, закупка и раскрой">Сохранить в Excel</button>
     </div>
     <div id="buyOut"></div>
@@ -726,9 +725,9 @@ tr.needr td{background:color-mix(in srgb, var(--warnbg) 45%, transparent)}
     </div>
     <div class="priceset" id="setTubePanel" hidden>
       <h3>Цены для труб по умолчанию</h3>
-      <div class="hint2">Стоимость реза = длина реза (м) × толщина стенки (мм) × коэффициент. Пустое поле для толщины использует общий коэффициент.</div>
-      <div class="pricebar"><label class="fld"><span>Общий коэффициент</span><input type="text" inputmode="decimal" id="setTubeBase"></label>
-      <label class="fld"><span>Металл, руб./кг</span><input type="text" inputmode="decimal" id="setTubeMetal"></label></div>
+      <div class="hint2">Пустое поле для толщины использует общий тариф.</div>
+      <div class="pricebar"><label class="fld"><span>Общий тариф, руб./м</span><input type="text" inputmode="decimal" id="setTubeBase"></label>
+      <label class="fld"><span>Множитель</span><input type="text" inputmode="decimal" id="setTubeMultiplier"></label></div>
       <div class="pricegrid" id="setTubeRates"></div>
       <div class="meta" id="setTubeMsg" role="status"></div>
     </div>
@@ -737,13 +736,14 @@ tr.needr td{background:color-mix(in srgb, var(--warnbg) 45%, transparent)}
 <div class="modal center" id="tubeCostm" hidden><div class="dlg" style="width:760px">
   <div class="dlg-h"><h2>Расчёт стоимости труб</h2><span class="meta">бел. руб. без НДС</span><button class="ic" id="tubeCostClose" aria-label="Закрыть">✕</button></div>
   <div class="dlg-b">
-    <p class="note costnote">Рез = длина реза (м) × толщина стенки (мм) × коэффициент. Металл можно посчитать по весу деталей или ввести сумму закупки для каждого профиля.</p>
+    <p class="note costnote">Рез = длина реза (м) × тариф (руб./м) × множитель.</p>
     <div id="tubeCostSkipped" class="banner" hidden></div>
     <div id="tubeCostBody"></div>
     <div id="tubeCostTotals" class="costend" hidden>
       <div class="crow"><label class="cn" for="tubeDelivery">Доставка на заказ</label><input id="tubeDelivery" type="text" inputmode="decimal"><span class="cu">руб.</span><b class="cv" id="tubeDeliveryTotal"></b></div>
       <div class="costsum"><span>Металл всего</span><b id="tubeMetalTotal"></b></div>
       <div class="costsum"><span>Рез всего</span><b id="tubeCutTotal"></b></div>
+      <div class="costsum"><span>Доп. работы всего</span><b id="tubeExtraTotal"></b></div>
     </div>
     <p class="note" id="tubeCostError" role="status" hidden></p>
   </div>
@@ -1225,12 +1225,19 @@ function updateTubeCost(){
   $('#tubeDeliveryTotal').textContent = tubeMoney(result.delivery);
   $('#tubeMetalTotal').textContent = tubeMoney(result.metal);
   $('#tubeCutTotal').textContent = tubeMoney(result.cut);
+  $('#tubeExtraTotal').textContent = tubeMoney(result.extra);
   $('#tubeCostTotal').textContent = tubeCostGroups.length ? tubeMoney(result.total) : '—';
   $('#tubeCostParts').disabled = !tubeCostGroups.length || result.total === null;
   const error = $('#tubeCostError');
   error.hidden = result.total !== null || !tubeCostGroups.length;
-  const missingWeight = tubeCostGroups.some(g => g.metalMode === 'kg' && SheetPrice.tube.rate(g.metalValue) > 0 && g.parts.some(p => !(p.mass > 0)));
-  error.textContent = missingWeight ? 'Для одного из профилей неизвестен вес. Укажите сумму закупки или цену 0 руб./кг.' : 'Проверьте поля расчёта. Введите числа не меньше 0.';
+  error.textContent = 'Проверьте поля расчёта. Введите числа не меньше 0.';
+}
+function tubeExtrasHtml(group, i){
+  return group.extras.map((work, k) => `<div class="crow extrarow">
+    <input type="text" data-work="name" data-index="${i}" data-work-index="${k}" value="${esc(work.name)}" aria-label="Название доп. работы" placeholder="Доп. работа">
+    <input type="text" inputmode="decimal" data-work="amount" data-index="${i}" data-work-index="${k}" value="${esc(tubeDecimal(work.amount))}" aria-label="Сумма доп. работы" placeholder="руб.">
+    <span class="cu"></span><button class="ic del" data-work-remove="${k}" data-index="${i}" aria-label="Удалить доп. работу">✕</button>
+  </div>`).join('');
 }
 function openTubeCost(){
   const prices = SheetPrice.tube.load();
@@ -1249,9 +1256,12 @@ function openTubeCost(){
     const key = JSON.stringify([label, thickness]);
     if(!groups.has(key)){
       const saved = st.quote.profiles?.[key];
-      const metalMode = saved?.metalMode === 'fixed' ? 'fixed' : 'kg';
+      const extras = Array.isArray(saved?.extras) ? saved.extras.filter(work => work && typeof work.name === 'string').map(work => ({
+        name: work.name, amount: SheetPrice.tube.rate(work.amount) ?? ''
+      })) : [];
       groups.set(key, {key, label, thickness, rate: SheetPrice.tube.rate(saved?.rate) ?? prices.rates[thickness] ?? prices.base,
-        metalMode, metalValue: SheetPrice.tube.rate(saved?.[metalMode]) ?? (metalMode === 'fixed' ? 0 : prices.metalRate), parts:[]});
+        multiplier: SheetPrice.tube.rate(saved?.multiplier) ?? prices.multiplier,
+        purchase: SheetPrice.tube.rate(saved?.purchase ?? saved?.fixed) ?? 0, extras, parts:[]});
     }
     const mass = partKg(p);
     groups.get(key).parts.push({name:p.name, qty, length:mm / 1000, mass:Number.isFinite(mass) && mass > 0 ? mass : 0});
@@ -1264,62 +1274,70 @@ function openTubeCost(){
   $('#tubeDelivery').removeAttribute('aria-invalid');
   $('#tubeCostBody').innerHTML = tubeCostGroups.map((group, i) => {
     const length = group.parts.reduce((sum,p) => sum + p.length * p.qty, 0);
-    const mass = group.parts.reduce((sum,p) => sum + p.mass * p.qty, 0);
-    const weight = group.parts.some(p => !p.mass) ? 'вес неизвестен' : fmt(mass, 2) + ' кг';
-    const fixed = group.metalMode === 'fixed';
     return `<div class="costgroup">
       <h3>${esc(group.label)}</h3>
       <div class="crow"><span class="cn">Рез — ${fmt(length, 3)} м</span>
-        <input type="text" inputmode="decimal" aria-label="Коэффициент реза: ${esc(group.label)}" data-index="${i}" data-quote="rate" value="${tubeDecimal(group.rate)}">
-        <span class="cu">коэфф.</span><b class="cv" id="tubeCutRow${i}"></b>
+        <input type="text" inputmode="decimal" aria-label="Тариф реза: ${esc(group.label)}" data-index="${i}" data-quote="rate" value="${tubeDecimal(group.rate)}">
+        <span class="cu">руб./м</span><b class="cv" id="tubeCutRow${i}"></b>
       </div>
-      <div class="crow"><span class="cn">Металл — ${weight}</span>
-        <input type="text" inputmode="decimal" aria-label="Стоимость металла: ${esc(group.label)}" data-index="${i}" data-quote="metalValue" value="${tubeDecimal(group.metalValue)}">
-        <span class="cu" id="tubeMetalUnit${i}">${fixed ? 'руб.' : 'руб./кг'}</span><b class="cv" id="tubeMetalRow${i}"></b>
+      <div class="crow"><label class="cn" for="tubeMultiplier${i}">Множитель реза</label>
+        <input id="tubeMultiplier${i}" type="text" inputmode="decimal" data-index="${i}" data-quote="multiplier" value="${tubeDecimal(group.multiplier)}">
       </div>
-      <label class="fld"><span>Как считать металл</span><select data-index="${i}" data-quote="metalMode">
-        <option value="kg"${fixed ? '' : ' selected'}>Цена за кг деталей</option>
-        <option value="fixed"${fixed ? ' selected' : ''}>Сумма закупки на профиль</option>
-      </select></label>
+      <div class="crow"><label class="cn" for="tubePurchase${i}">Сумма закупки на профиль</label>
+        <input id="tubePurchase${i}" type="text" inputmode="decimal" data-index="${i}" data-quote="purchase" value="${tubeDecimal(group.purchase)}">
+        <span class="cu">руб.</span><b class="cv" id="tubeMetalRow${i}"></b>
+      </div>
+      <div id="tubeWorks${i}">${tubeExtrasHtml(group, i)}</div>
+      <button class="exadd" data-work-add="${i}">+ Доп. работа</button>
     </div>`;
   }).join('') || '<div class="empty">Нет деталей с известной длиной реза и толщиной стенки.</div>';
   updateTubeCost();
   $('#tubeCostm').hidden = false;
   $('#tubeCostClose').focus();
 }
-$('#tubeCost').onclick = $('#tubeNestCost').onclick = openTubeCost;
-const closeTubeCost = () => { $('#tubeCostm').hidden = true; $(st.tab === 'nest' ? '#tubeNestCost' : '#tubeCost').focus(); };
+$('#tubeCost').onclick = openTubeCost;
+const closeTubeCost = () => { $('#tubeCostm').hidden = true; $('#tubeCost').focus(); };
 $('#tubeCostClose').onclick = closeTubeCost;
 $('#tubeCostm').addEventListener('click', e => { if(e.target.id === 'tubeCostm') closeTubeCost(); });
 $('#tubeCostBody').addEventListener('input', ({target}) => {
-  const {index, quote} = target.dataset;
-  if(quote !== 'rate' && quote !== 'metalValue') return;
-  tubeCostGroups[index][quote] = target.value;
-  target.setAttribute('aria-invalid', String(SheetPrice.tube.rate(target.value) === null));
+  const {index, quote, work, workIndex} = target.dataset;
+  if(quote === undefined && work === undefined) return;
+  const group = tubeCostGroups[index];
+  if(work) group.extras[workIndex][work] = target.value;
+  else group[quote] = target.value;
+  if(work !== 'name') target.setAttribute('aria-invalid', String(!(work && !target.value.trim()) && SheetPrice.tube.rate(target.value) === null));
   updateTubeCost();
 });
-$('#tubeCostBody').addEventListener('change', ({target}) => {
-  const {index, quote} = target.dataset;
-  if(quote === undefined) return;
-  const group = tubeCostGroups[index];
+function saveTubeGroup(group, values){
   const profiles = st.quote.profiles ||= {};
-  const stored = profiles[group.key] || {};
-  if(quote === 'metalMode'){
-    const fixed = target.value === 'fixed';
-    group.metalMode = stored.metalMode = target.value;
-    group.metalValue = SheetPrice.tube.rate(stored[group.metalMode]) ?? (fixed ? 0 : SheetPrice.tube.load().metalRate);
-    const field = $('#tubeCostBody').querySelector(`[data-index="${index}"][data-quote="metalValue"]`);
-    field.value = tubeDecimal(group.metalValue);
-    field.removeAttribute('aria-invalid');
-    $('#tubeMetalUnit' + index).textContent = fixed ? 'руб.' : 'руб./кг';
-    updateTubeCost();
-  }else{
-    const value = SheetPrice.tube.rate(target.value);
-    if(value === null) return;
-    stored[quote === 'rate' ? 'rate' : group.metalMode] = value;
-  }
-  profiles[group.key] = stored;
+  profiles[group.key] = {...profiles[group.key], ...values};
   save();
+}
+function saveTubeWorks(group){
+  saveTubeGroup(group, {extras:group.extras.map(work => ({name:work.name, amount:SheetPrice.tube.rate(work.amount) ?? ''}))});
+}
+$('#tubeCostBody').addEventListener('change', ({target}) => {
+  const {index, quote, work} = target.dataset;
+  if(quote === undefined && work === undefined) return;
+  const group = tubeCostGroups[index];
+  if(work) saveTubeWorks(group);
+  else{
+    const value = SheetPrice.tube.rate(target.value);
+    if(value !== null) saveTubeGroup(group, {[quote]:value});
+  }
+});
+$('#tubeCostBody').addEventListener('click', ({target}) => {
+  const button = target.closest('[data-work-add],[data-work-remove]');
+  if(!button) return;
+  const {workAdd, workRemove, index} = button.dataset;
+  const i = workAdd ?? index, group = tubeCostGroups[i];
+  if(workAdd !== undefined) group.extras.push({name:'', amount:''});
+  else group.extras.splice(Number(workRemove), 1);
+  const works = $('#tubeWorks' + i);
+  works.innerHTML = tubeExtrasHtml(group, i);
+  if(workAdd !== undefined) works.lastElementChild.querySelector('input').focus();
+  saveTubeWorks(group);
+  updateTubeCost();
 });
 $('#tubeDelivery').oninput = ({target}) => {
   target.setAttribute('aria-invalid', String(SheetPrice.tube.rate(target.value) === null));
@@ -1333,10 +1351,10 @@ $('#tubeDelivery').onchange = ({target}) => {
 };
 $('#tubeCostParts').onclick = () => {
   const result = tubeCalculation();
-  $('#tubePartBody').innerHTML = '<p class="note costnote">Доставка и сумма закупки распределяются по весу деталей. Если вес неизвестен, распределение идёт по количеству.</p>' +
+  $('#tubePartBody').innerHTML = '<p class="note costnote">Закупка и доставка распределяются по весу деталей, доп. работы — по доле реза и металла в профиле. Если для распределения нет данных, используется количество деталей.</p>' +
     result.items.map(group => `<div class="costgroup"><h3>${esc(group.label)}</h3>
-      <div class="tablebox"><table class="ptab ppart"><thead><tr><th>Деталь</th><th class="num">Кол-во</th><th class="num">Металл</th><th class="num">Рез</th><th class="num">Доставка</th><th class="num">Цена 1 шт</th><th class="num">Сумма</th></tr></thead><tbody>
-      ${group.details.map(p => `<tr><td>${esc(p.name)}</td><td class="num">${p.qty}</td><td class="num">${tubeMoney(p.metal)}</td><td class="num">${tubeMoney(p.cut)}</td><td class="num">${tubeMoney(p.delivery)}</td><td class="num acc">${tubeMoney(p.unit)}</td><td class="num">${tubeMoney(p.total)}</td></tr>`).join('')}
+      <div class="tablebox"><table class="ptab ppart"><thead><tr><th>Деталь</th><th class="num">Кол-во</th><th class="num">Металл</th><th class="num">Рез</th><th class="num">Доставка</th><th class="num">Доп. работы</th><th class="num">Цена 1 шт</th><th class="num">Сумма</th></tr></thead><tbody>
+      ${group.details.map(p => `<tr><td>${esc(p.name)}</td><td class="num">${p.qty}</td><td class="num">${tubeMoney(p.metal)}</td><td class="num">${tubeMoney(p.cut)}</td><td class="num">${tubeMoney(p.delivery)}</td><td class="num">${tubeMoney(p.extra)}</td><td class="num acc">${tubeMoney(p.unit)}</td><td class="num">${tubeMoney(p.total)}</td></tr>`).join('')}
       </tbody></table></div></div>`).join('');
   $('#tubePartTotal').textContent = tubeMoney(result.total);
   $('#tubePartm').hidden = false;
@@ -2349,13 +2367,13 @@ window.__pdf = { lib: pdfLib, open: openPdf };
     tubePriceCfg = SheetPrice.tube.load();
     $('#setTubeMsg').textContent = '';
     $('#setTubeBase').value = tubeRateText(tubePriceCfg.base);
-    $('#setTubeMetal').value = tubeRateText(tubePriceCfg.metalRate);
+    $('#setTubeMultiplier').value = tubeRateText(tubePriceCfg.multiplier);
     $('#setTubeRates').innerHTML = SheetPrice.tube.thicknesses.map(t => `<label><span>${tubeRateText(t)} мм</span><input type="text" inputmode="decimal" data-tube-thickness="${t}" value="${tubeRateText(tubePriceCfg.rates[t])}" placeholder="${tubeRateText(tubePriceCfg.base)}"></label>`).join('');
   }
   function saveTubePriceSetting(e){
     const field = e.target;
     const thickness = field.dataset.tubeThickness;
-    const key = field.id === 'setTubeMetal' ? 'metalRate' : 'base';
+    const key = field.id === 'setTubeMultiplier' ? 'multiplier' : 'base';
     const previous = thickness ? tubePriceCfg.rates[thickness] : tubePriceCfg[key];
     const value = SheetPrice.tube.rate(field.value);
     if(value === null && (!thickness || field.value.trim())){
@@ -2373,7 +2391,7 @@ window.__pdf = { lib: pdfLib, open: openPdf };
     $('#setTubeMsg').textContent = saved ? 'Сохранено' : 'Не удалось сохранить';
   }
   $('#setTubeBase').onchange = saveTubePriceSetting;
-  $('#setTubeMetal').onchange = saveTubePriceSetting;
+  $('#setTubeMultiplier').onchange = saveTubePriceSetting;
   $('#setTubeRates').onchange = saveTubePriceSetting;
   function showPricePanel(panel){
     for(const name of ['Sheet', 'Tube']){

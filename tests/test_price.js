@@ -49,21 +49,24 @@ const zero = P.share([5, 5], 0);
 assert.deepEqual(zero, [0, 0]);
 
 const tubeGroups = [
-  {label:'Труба 40', thickness:2, rate:'3,5', metalMode:'fixed', metalValue:120,
+  {label:'Труба 40', thickness:4, rate:'3,5', multiplier:2, purchase:120, extras:[{name:'Сварка', amount:20}],
     parts:[{qty:2, length:1, mass:2}, {qty:1, length:2, mass:4}]},
-  {label:'Труба 60', thickness:3, rate:3, metalMode:'kg', metalValue:5,
+  {label:'Труба 60', thickness:3, rate:3, multiplier:3, purchase:10,
     parts:[{qty:1, length:2, mass:2}]}
 ];
 const tube = P.tube.calculate(tubeGroups, '25,0');
 assert.equal(tube.cut, 46);
 assert.equal(tube.metal, 130);
 assert.equal(tube.delivery, 25);
-assert.equal(tube.total, 201);
-assert.deepEqual(tube.items[0].details.map(p => [p.metal, p.cut, p.delivery, p.unit]), [[60, 14, 10, 42], [60, 14, 10, 84]]);
+assert.equal(tube.total, 221);
+assert.deepEqual(tube.items[0].details.map(p => [p.metal, p.cut, p.delivery, p.extra, p.unit]), [[60, 14, 10, 10, 47], [60, 14, 10, 10, 94]]);
+const screenshot = P.tube.calculate([{...tubeGroups[0], rate:'1,75', multiplier:3, purchase:0, extras:[],
+  parts:[{qty:1, length:15.765, mass:0}]}], 0);
+assert.equal(screenshot.cut.toFixed(2), '82.77');
 assert.equal(P.tube.calculate(tubeGroups, '').total, null);
 const noWeight = {...tubeGroups[1], parts:[{qty:2, length:1, mass:0}, {qty:1, length:1, mass:2}]};
-assert.equal(P.tube.calculate([noWeight], 12).total, null);
-const fixed = P.tube.calculate([{...noWeight, metalMode:'fixed', metalValue:90}], 12);
+assert.equal(P.tube.calculate([{...noWeight, multiplier:'-1'}], 12).total, null);
+const fixed = P.tube.calculate([{...noWeight, purchase:90}], 12);
 assert.deepEqual(fixed.items[0].details.map(p => [p.metal, p.delivery]), [[60, 8], [30, 4]]);
 
 console.log('Все проверки стоимости пройдены');
