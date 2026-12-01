@@ -515,6 +515,7 @@ tr.needr td{background:color-mix(in srgb, var(--warnbg) 45%, transparent)}
       <span class="spacer"></span>
       <button class="btn" id="btnManual">+ Деталь вручную</button>
       <button class="btn" id="btnClear">Очистить</button>
+      <button class="btn primary" id="tubeCost">Рассчитать</button>
       <button class="btn primary" id="btnCsv">Сохранить в Excel</button>
     </div>
     <div class="tablebox">
@@ -539,6 +540,7 @@ tr.needr td{background:color-mix(in srgb, var(--warnbg) 45%, transparent)}
       <div class="fld"><span>Деловой остаток от, мм</span><input type="text" inputmode="decimal" class="nm" id="nBiz"></div>
       <label style="display:flex;gap:7px;align-items:center;font-size:14px;padding-bottom:7px;cursor:pointer"><input type="checkbox" id="nJoin"> Стыковать скосы (детали валетом, общий рез)</label>
       <span class="spacer"></span>
+      <button class="btn primary" id="tubeNestCost">Рассчитать</button>
       <button class="btn primary" id="btnNestCsv" title="Одна книга: детали, закупка и раскрой">Сохранить в Excel</button>
     </div>
     <div id="buyOut"></div>
@@ -713,12 +715,44 @@ tr.needr td{background:color-mix(in srgb, var(--warnbg) 45%, transparent)}
   <div class="dlg-h"><h2>Настройки</h2><button class="ic" id="setClose">✕</button></div>
   <div class="dlg-b">
     <label class="setf">Имя<input type="text" id="setName" placeholder="Андрей" autocomplete="off"></label>
-    <div class="priceset"><h3>Цены для листа по умолчанию</h3><div class="hint2">Ваши личные тарифы, бел. руб. без НДС. Их можно изменить и в самом расчёте.</div>
+    <div class="bar" role="group" aria-label="Тарифы">
+      <button class="btn" id="setSheetTab" aria-controls="setSheetPanel" aria-expanded="false">Лист</button>
+      <button class="btn" id="setTubeTab" aria-controls="setTubePanel" aria-expanded="false">Трубы</button>
+    </div>
+    <div class="priceset" id="setSheetPanel" hidden><h3>Цены для листа по умолчанию</h3><div class="hint2">Ваши личные тарифы, бел. руб. без НДС. Их можно изменить и в самом расчёте.</div>
       <div class="pricebar"><div class="fld"><span>Материал</span><select id="setPriceMat"></select></div><div class="fld"><span>Металл до 3 мм, руб./кг</span><input type="text" inputmode="decimal" class="nm" id="setMetalLow"></div><div class="fld"><span>Свыше 3 мм, руб./кг</span><input type="text" inputmode="decimal" class="nm" id="setMetalHigh"></div></div>
       <div class="fld" style="margin-bottom:7px"><span>Рез, руб./пог. м</span></div><div class="pricegrid" id="setPrices"></div>
       <div class="bar"><button class="btn small" id="setPriceReset">Вернуть исходные цены для материала</button><span class="meta" id="setPriceMsg"></span></div>
     </div>
+    <div class="priceset" id="setTubePanel" hidden>
+      <h3>Цены для труб по умолчанию</h3>
+      <div class="hint2">Стоимость реза = длина реза (м) × толщина стенки (мм) × коэффициент. Пустое поле для толщины использует общий коэффициент.</div>
+      <div class="pricebar"><label class="fld"><span>Общий коэффициент</span><input type="text" inputmode="decimal" id="setTubeBase"></label>
+      <label class="fld"><span>Металл, руб./кг</span><input type="text" inputmode="decimal" id="setTubeMetal"></label></div>
+      <div class="pricegrid" id="setTubeRates"></div>
+      <div class="meta" id="setTubeMsg" role="status"></div>
+    </div>
   </div>
+</div></div>
+<div class="modal center" id="tubeCostm" hidden><div class="dlg" style="width:760px">
+  <div class="dlg-h"><h2>Расчёт стоимости труб</h2><span class="meta">бел. руб. без НДС</span><button class="ic" id="tubeCostClose" aria-label="Закрыть">✕</button></div>
+  <div class="dlg-b">
+    <p class="note costnote">Рез = длина реза (м) × толщина стенки (мм) × коэффициент. Металл можно посчитать по весу деталей или ввести сумму закупки для каждого профиля.</p>
+    <div id="tubeCostSkipped" class="banner" hidden></div>
+    <div id="tubeCostBody"></div>
+    <div id="tubeCostTotals" class="costend" hidden>
+      <div class="crow"><label class="cn" for="tubeDelivery">Доставка на заказ</label><input id="tubeDelivery" type="text" inputmode="decimal"><span class="cu">руб.</span><b class="cv" id="tubeDeliveryTotal"></b></div>
+      <div class="costsum"><span>Металл всего</span><b id="tubeMetalTotal"></b></div>
+      <div class="costsum"><span>Рез всего</span><b id="tubeCutTotal"></b></div>
+    </div>
+    <p class="note" id="tubeCostError" role="status" hidden></p>
+  </div>
+  <div class="dlg-f"><button class="btn" id="tubeCostParts">Стоимость деталей</button><span class="spacer"></span><span class="meta">Итого</span><b class="costtotal" id="tubeCostTotal" aria-live="polite"></b></div>
+</div></div>
+<div class="modal center" id="tubePartm" hidden><div class="dlg" style="width:860px">
+  <div class="dlg-h"><h2>Стоимость деталей</h2><span class="meta">бел. руб. без НДС</span><button class="ic" id="tubePartClose" aria-label="Закрыть">✕</button></div>
+  <div class="dlg-b" id="tubePartBody"></div>
+  <div class="dlg-f"><span class="meta">Итого по деталям</span><span class="spacer"></span><b class="costtotal" id="tubePartTotal"></b></div>
 </div></div>
 <div class="modal center" id="costm" hidden><div class="dlg" style="width:760px">
   <div class="dlg-h"><h2>Расчёт стоимости</h2><span class="meta">бел. руб. без НДС</span><button class="ic" id="costClose">✕</button></div>
@@ -902,7 +936,7 @@ document.addEventListener('focusin', e => { const el = e.target; if (el instance
       try{ localStorage.setItem(prevKey, JSON.stringify({parts: d.parts, extra: clean(d), when: Date.now()})); }catch(e){ localStorage.removeItem(prevKey); }
       d.parts = []; localStorage.setItem(key, JSON.stringify(d));
     };
-    move('xtcut.v2', 'xtcut.prev', d => { const st = d.nest && d.nest.stock || {}; if(d.nest) d.nest.stock = {}; return {stock: st}; });
+    move('xtcut.v2', 'xtcut.prev', d => { const stock = d.nest && d.nest.stock || {}, quote = d.quote; if(d.nest) d.nest.stock = {}; delete d.quote; return {stock, quote}; });
     move('sheet.v1', 'sheet.prev', d => ({}));
   }catch(e){}
 })();
@@ -934,6 +968,7 @@ const st = {
   parts: (saved && saved.parts) || [],
   defMode: (saved && saved.defMode) || 'both',
   cutDir: (saved && saved.cutDir) || '',
+  quote: (saved && saved.quote) || { delivery: 0, profiles: {} },
   nest: Object.assign({S:6000,kerf:5,t0:0,t1:0,biz:500,per:{},stock:{}}, saved && saved.nest || {}),
   tab: 'parts'
 };
@@ -942,7 +977,7 @@ if(!st.nest.stock) st.nest.stock={};
 let nextId = st.parts.reduce((m,p)=>Math.max(m,p.id),0)+1;
 const previews = new Map(); // part id -> {bytes, doc}
 function save(){
-  const d={parts:st.parts, defMode:st.defMode, nest:st.nest, cutDir:st.cutDir||''};
+  const d={parts:st.parts, defMode:st.defMode, nest:st.nest, cutDir:st.cutDir||'', quote:st.quote};
   try{ localStorage.setItem('xtcut.v2', JSON.stringify(d)); }
   catch(e){ // не влезло — без данных для 3D-просмотра
     try{ localStorage.setItem('xtcut.v2', JSON.stringify(Object.assign({}, d, {parts: st.parts.map(p=>p.res&&p.res.view?Object.assign({},p,{res:Object.assign({},p.res,{view:null})}):p)}))); }catch(e2){}
@@ -1112,7 +1147,7 @@ $('#rows').addEventListener('click',e=>{
   if(t.dataset.del){ const i=st.parts.findIndex(x=>x.id==t.dataset.del); if(i>=0){ previews.delete(st.parts[i].id); st.parts.splice(i,1);} save(); render(); }
 });
 $('#segAll').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; st.defMode=b.dataset.m; st.parts.forEach(p=>p.mode=st.defMode); save(); render(); });
-$('#btnClear').addEventListener('click',()=>{ if(st.parts.length && !confirm('Убрать все детали из списка (и деловые отходы)?')) return; st.parts.length=0; st.nest.stock={}; previews.clear(); save(); render(); });
+$('#btnClear').addEventListener('click',()=>{ if(st.parts.length && !confirm('Убрать все детали из списка (и деловые отходы)?')) return; st.parts.length=0; st.nest.stock={}; st.quote={delivery:0,profiles:{}}; previews.clear(); save(); render(); });
 $('#btnManual').addEventListener('click',()=>{ const p=newManual('man',''); st.parts.push(p); save(); render(); openEditor(p.id); });
 $('#btnTodo').addEventListener('click',()=>{ const p=st.parts.find(needs); if(p) openEditor(p.id); });
 
@@ -1175,6 +1210,146 @@ function saveTubeXlsx(){
   XLSX.download(XLSX.build(sheets), xlsxName('Трубы_детали_и_раскрой'));
 }
 $('#btnCsv').addEventListener('click',saveTubeXlsx);
+
+// ---------- стоимость реза трубы ----------
+let tubeCostGroups = [];
+const tubeMoney = amount => amount === null ? '—' : fmt(amount, 2) + ' руб.';
+const tubeDecimal = value => String(value).replace('.', ',');
+const tubeCalculation = () => SheetPrice.tube.calculate(tubeCostGroups, $('#tubeDelivery').value);
+function updateTubeCost(){
+  const result = tubeCalculation();
+  result.items.forEach((item, i) => {
+    $('#tubeCutRow' + i).textContent = tubeMoney(item.cut);
+    $('#tubeMetalRow' + i).textContent = tubeMoney(item.metal);
+  });
+  $('#tubeDeliveryTotal').textContent = tubeMoney(result.delivery);
+  $('#tubeMetalTotal').textContent = tubeMoney(result.metal);
+  $('#tubeCutTotal').textContent = tubeMoney(result.cut);
+  $('#tubeCostTotal').textContent = tubeCostGroups.length ? tubeMoney(result.total) : '—';
+  $('#tubeCostParts').disabled = !tubeCostGroups.length || result.total === null;
+  const error = $('#tubeCostError');
+  error.hidden = result.total !== null || !tubeCostGroups.length;
+  const missingWeight = tubeCostGroups.some(g => g.metalMode === 'kg' && SheetPrice.tube.rate(g.metalValue) > 0 && g.parts.some(p => !(p.mass > 0)));
+  error.textContent = missingWeight ? 'Для одного из профилей неизвестен вес. Укажите сумму закупки или цену 0 руб./кг.' : 'Проверьте поля расчёта. Введите числа не меньше 0.';
+}
+function openTubeCost(){
+  const prices = SheetPrice.tube.load();
+  const groups = new Map();
+  let skipped = 0;
+  for(const p of st.parts){
+    const thickness = num(profOf(p)?.t);
+    const analysis = !p.err && !needs(p) && analysisOf(p);
+    const mm = analysis ? C.summarize(analysis, p.mode).total : NaN;
+    if(!Number.isFinite(thickness) || thickness <= 0 || !Number.isFinite(mm) || mm < 0){
+      skipped++;
+      continue;
+    }
+    const qty = Math.max(1, Math.round(num(p.qty)) || 1);
+    const label = profileKey(p) || 'Стенка ' + tubeDecimal(thickness) + ' мм';
+    const key = JSON.stringify([label, thickness]);
+    if(!groups.has(key)){
+      const saved = st.quote.profiles?.[key];
+      const metalMode = saved?.metalMode === 'fixed' ? 'fixed' : 'kg';
+      groups.set(key, {key, label, thickness, rate: SheetPrice.tube.rate(saved?.rate) ?? prices.rates[thickness] ?? prices.base,
+        metalMode, metalValue: SheetPrice.tube.rate(saved?.[metalMode]) ?? (metalMode === 'fixed' ? 0 : prices.metalRate), parts:[]});
+    }
+    const mass = partKg(p);
+    groups.get(key).parts.push({name:p.name, qty, length:mm / 1000, mass:Number.isFinite(mass) && mass > 0 ? mass : 0});
+  }
+  tubeCostGroups = [...groups.values()].sort((a,b) => a.thickness - b.thickness || a.label.localeCompare(b.label, 'ru'));
+  $('#tubeCostSkipped').hidden = !skipped;
+  $('#tubeCostSkipped').textContent = `Позиций без данных о резе или толщине: ${skipped}. Они не вошли в итог.`;
+  $('#tubeCostTotals').hidden = !tubeCostGroups.length;
+  $('#tubeDelivery').value = tubeDecimal(SheetPrice.tube.rate(st.quote.delivery) ?? 0);
+  $('#tubeDelivery').removeAttribute('aria-invalid');
+  $('#tubeCostBody').innerHTML = tubeCostGroups.map((group, i) => {
+    const length = group.parts.reduce((sum,p) => sum + p.length * p.qty, 0);
+    const mass = group.parts.reduce((sum,p) => sum + p.mass * p.qty, 0);
+    const weight = group.parts.some(p => !p.mass) ? 'вес неизвестен' : fmt(mass, 2) + ' кг';
+    const fixed = group.metalMode === 'fixed';
+    return `<div class="costgroup">
+      <h3>${esc(group.label)}</h3>
+      <div class="crow"><span class="cn">Рез — ${fmt(length, 3)} м</span>
+        <input type="text" inputmode="decimal" aria-label="Коэффициент реза: ${esc(group.label)}" data-index="${i}" data-quote="rate" value="${tubeDecimal(group.rate)}">
+        <span class="cu">коэфф.</span><b class="cv" id="tubeCutRow${i}"></b>
+      </div>
+      <div class="crow"><span class="cn">Металл — ${weight}</span>
+        <input type="text" inputmode="decimal" aria-label="Стоимость металла: ${esc(group.label)}" data-index="${i}" data-quote="metalValue" value="${tubeDecimal(group.metalValue)}">
+        <span class="cu" id="tubeMetalUnit${i}">${fixed ? 'руб.' : 'руб./кг'}</span><b class="cv" id="tubeMetalRow${i}"></b>
+      </div>
+      <label class="fld"><span>Как считать металл</span><select data-index="${i}" data-quote="metalMode">
+        <option value="kg"${fixed ? '' : ' selected'}>Цена за кг деталей</option>
+        <option value="fixed"${fixed ? ' selected' : ''}>Сумма закупки на профиль</option>
+      </select></label>
+    </div>`;
+  }).join('') || '<div class="empty">Нет деталей с известной длиной реза и толщиной стенки.</div>';
+  updateTubeCost();
+  $('#tubeCostm').hidden = false;
+  $('#tubeCostClose').focus();
+}
+$('#tubeCost').onclick = $('#tubeNestCost').onclick = openTubeCost;
+const closeTubeCost = () => { $('#tubeCostm').hidden = true; $(st.tab === 'nest' ? '#tubeNestCost' : '#tubeCost').focus(); };
+$('#tubeCostClose').onclick = closeTubeCost;
+$('#tubeCostm').addEventListener('click', e => { if(e.target.id === 'tubeCostm') closeTubeCost(); });
+$('#tubeCostBody').addEventListener('input', ({target}) => {
+  const {index, quote} = target.dataset;
+  if(quote !== 'rate' && quote !== 'metalValue') return;
+  tubeCostGroups[index][quote] = target.value;
+  target.setAttribute('aria-invalid', String(SheetPrice.tube.rate(target.value) === null));
+  updateTubeCost();
+});
+$('#tubeCostBody').addEventListener('change', ({target}) => {
+  const {index, quote} = target.dataset;
+  if(quote === undefined) return;
+  const group = tubeCostGroups[index];
+  const profiles = st.quote.profiles ||= {};
+  const stored = profiles[group.key] || {};
+  if(quote === 'metalMode'){
+    const fixed = target.value === 'fixed';
+    group.metalMode = stored.metalMode = target.value;
+    group.metalValue = SheetPrice.tube.rate(stored[group.metalMode]) ?? (fixed ? 0 : SheetPrice.tube.load().metalRate);
+    const field = $('#tubeCostBody').querySelector(`[data-index="${index}"][data-quote="metalValue"]`);
+    field.value = tubeDecimal(group.metalValue);
+    field.removeAttribute('aria-invalid');
+    $('#tubeMetalUnit' + index).textContent = fixed ? 'руб.' : 'руб./кг';
+    updateTubeCost();
+  }else{
+    const value = SheetPrice.tube.rate(target.value);
+    if(value === null) return;
+    stored[quote === 'rate' ? 'rate' : group.metalMode] = value;
+  }
+  profiles[group.key] = stored;
+  save();
+});
+$('#tubeDelivery').oninput = ({target}) => {
+  target.setAttribute('aria-invalid', String(SheetPrice.tube.rate(target.value) === null));
+  updateTubeCost();
+};
+$('#tubeDelivery').onchange = ({target}) => {
+  const value = SheetPrice.tube.rate(target.value);
+  if(value === null) return;
+  st.quote.delivery = value;
+  save();
+};
+$('#tubeCostParts').onclick = () => {
+  const result = tubeCalculation();
+  $('#tubePartBody').innerHTML = '<p class="note costnote">Доставка и сумма закупки распределяются по весу деталей. Если вес неизвестен, распределение идёт по количеству.</p>' +
+    result.items.map(group => `<div class="costgroup"><h3>${esc(group.label)}</h3>
+      <div class="tablebox"><table class="ptab ppart"><thead><tr><th>Деталь</th><th class="num">Кол-во</th><th class="num">Металл</th><th class="num">Рез</th><th class="num">Доставка</th><th class="num">Цена 1 шт</th><th class="num">Сумма</th></tr></thead><tbody>
+      ${group.details.map(p => `<tr><td>${esc(p.name)}</td><td class="num">${p.qty}</td><td class="num">${tubeMoney(p.metal)}</td><td class="num">${tubeMoney(p.cut)}</td><td class="num">${tubeMoney(p.delivery)}</td><td class="num acc">${tubeMoney(p.unit)}</td><td class="num">${tubeMoney(p.total)}</td></tr>`).join('')}
+      </tbody></table></div></div>`).join('');
+  $('#tubePartTotal').textContent = tubeMoney(result.total);
+  $('#tubePartm').hidden = false;
+  $('#tubePartClose').focus();
+};
+const closeTubeParts = () => { $('#tubePartm').hidden = true; $('#tubeCostParts').focus(); };
+$('#tubePartClose').onclick = closeTubeParts;
+$('#tubePartm').addEventListener('click', e => { if(e.target.id === 'tubePartm') closeTubeParts(); });
+document.addEventListener('keydown', e => {
+  if(e.key !== 'Escape') return;
+  if(!$('#tubePartm').hidden) closeTubeParts();
+  else if(!$('#tubeCostm').hidden) closeTubeCost();
+});
 
 // ---------- editor ----------
 let ed = null; // {id, draft, rot, zoom, page}
@@ -1919,7 +2094,7 @@ window.__pdf = { lib: pdfLib, open: openPdf };
     el.innerHTML = `<span>Прошлый список${when?' ('+new Date(when).toLocaleString('ru-RU',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})+')':''}: ${nt?`трубы — <b>${nt}</b> дет.`:''}${nt&&ns?', ':''}${ns?`лист — <b>${ns}</b> дет.`:''}</span><button class="btn small" id="prevRestore">Вернуть</button><button class="ic" id="prevDrop" title="Забыть">✕</button>`;
     $('#prevRestore').onclick = () => {
       const put = (key, prevKey, extra) => { const p = g(prevKey); if(!p||!p.parts) return; const d = g(key) || {}; if(d.parts && d.parts.length && !confirm('Заменить текущий список прошлым?')) return; d.parts = p.parts; extra && extra(d, p); localStorage.setItem(key, JSON.stringify(d)); localStorage.removeItem(prevKey); };
-      put('xtcut.v2','xtcut.prev',(d,p)=>{ if(p.extra&&p.extra.stock){ d.nest = d.nest||{}; d.nest.stock = p.extra.stock; } });
+      put('xtcut.v2','xtcut.prev',(d,p)=>{ if(p.extra&&p.extra.stock){ d.nest = d.nest||{}; d.nest.stock = p.extra.stock; } d.quote = p.extra?.quote; });
       put('sheet.v1','sheet.prev');
       location.reload();
     };
@@ -2004,7 +2179,7 @@ window.__pdf = { lib: pdfLib, open: openPdf };
   }
   async function newProj(name, customer){
     await saveProj(true);
-    const clear = k => { const d = J(k); if(!d) return; d.parts = []; if(k==='xtcut.v2' && d.nest) d.nest.stock = {}; delete d.result; delete d.cutDir; localStorage.setItem(k, JSON.stringify(d)); };
+    const clear = k => { const d = J(k); if(!d) return; d.parts = []; if(k==='xtcut.v2' && d.nest) d.nest.stock = {}; delete d.quote; delete d.result; delete d.cutDir; localStorage.setItem(k, JSON.stringify(d)); };
     clear('xtcut.v2'); clear('sheet.v1');
     const meta = { id: newId(), name: name || '', auto: !name, customer: customer || '', comment: '', created: Date.now(), author: window.userName() };
     if(!meta.name) meta.name = autoName({names: []}, meta.created);
@@ -2146,7 +2321,7 @@ window.__pdf = { lib: pdfLib, open: openPdf };
         ${rel&&top!==CUR&&API?`<button class="btn small${vcmp(top,CUR)>0?' primary':''}" data-inst="${esc2(top)}">${vcmp(top,CUR)>0?'Обновить до v'+esc2(top):'Установить v'+esc2(top)}</button>`:''}</div>${body}</div>`; }).join('');
   }
   $('#soonBtn').onclick = () => { $('#soonm').hidden = false; };
-  // ----- настройки: имя и личные тарифы листового реза -----
+  // ----- настройки: имя и личные тарифы реза -----
   const closeSet = () => { $('#setm').hidden = true; window.__by(); };
   const priceMats = {st3:'Ст3', aisi:'AISI', '09g2s':'09Г2С', st20:'Ст20', zn:'Цинк'};
   let priceCfg = SheetPrice.load();
@@ -2168,7 +2343,48 @@ window.__pdf = { lib: pdfLib, open: openPdf };
     priceCfg[$('#setPriceMat').value].cut[e.target.dataset.priceCut] = n; savePriceSettings(); drawPriceSettings();
   });
   $('#setPriceReset').onclick = () => { const m = $('#setPriceMat').value; priceCfg[m] = SheetPrice.defaults()[m]; savePriceSettings(); drawPriceSettings(); };
-  $('#setBtn').onclick = () => { priceCfg = SheetPrice.load(); $('#setName').value = window.userName(); $('#setPriceMsg').textContent = ''; drawPriceSettings(); $('#setm').hidden = false; $('#setName').focus(); };
+  let tubePriceCfg;
+  const tubeRateText = value => String(value ?? '').replace('.', ',');
+  function drawTubePriceSettings(){
+    tubePriceCfg = SheetPrice.tube.load();
+    $('#setTubeMsg').textContent = '';
+    $('#setTubeBase').value = tubeRateText(tubePriceCfg.base);
+    $('#setTubeMetal').value = tubeRateText(tubePriceCfg.metalRate);
+    $('#setTubeRates').innerHTML = SheetPrice.tube.thicknesses.map(t => `<label><span>${tubeRateText(t)} мм</span><input type="text" inputmode="decimal" data-tube-thickness="${t}" value="${tubeRateText(tubePriceCfg.rates[t])}" placeholder="${tubeRateText(tubePriceCfg.base)}"></label>`).join('');
+  }
+  function saveTubePriceSetting(e){
+    const field = e.target;
+    const thickness = field.dataset.tubeThickness;
+    const key = field.id === 'setTubeMetal' ? 'metalRate' : 'base';
+    const previous = thickness ? tubePriceCfg.rates[thickness] : tubePriceCfg[key];
+    const value = SheetPrice.tube.rate(field.value);
+    if(value === null && (!thickness || field.value.trim())){
+      $('#setTubeMsg').textContent = 'Введите число не меньше 0';
+      field.value = tubeRateText(previous);
+      return;
+    }
+    if(!thickness) tubePriceCfg[key] = value;
+    else if(value === null) delete tubePriceCfg.rates[thickness];
+    else tubePriceCfg.rates[thickness] = value;
+    const saved = SheetPrice.tube.save(tubePriceCfg);
+    if(!saved) tubePriceCfg = SheetPrice.tube.load();
+    field.value = tubeRateText(thickness ? tubePriceCfg.rates[thickness] : tubePriceCfg[key]);
+    if(field.id === 'setTubeBase') $('#setTubeRates').querySelectorAll('input').forEach(input => { input.placeholder = tubeRateText(tubePriceCfg.base); });
+    $('#setTubeMsg').textContent = saved ? 'Сохранено' : 'Не удалось сохранить';
+  }
+  $('#setTubeBase').onchange = saveTubePriceSetting;
+  $('#setTubeMetal').onchange = saveTubePriceSetting;
+  $('#setTubeRates').onchange = saveTubePriceSetting;
+  function showPricePanel(panel){
+    for(const name of ['Sheet', 'Tube']){
+      const selected = panel === name;
+      $('#set' + name + 'Tab').setAttribute('aria-expanded', String(selected));
+      $('#set' + name + 'Panel').hidden = !selected;
+    }
+  }
+  $('#setSheetTab').onclick = () => { priceCfg = SheetPrice.load(); $('#setPriceMsg').textContent = ''; drawPriceSettings(); showPricePanel('Sheet'); };
+  $('#setTubeTab').onclick = () => { drawTubePriceSettings(); showPricePanel('Tube'); };
+  $('#setBtn').onclick = () => { $('#setName').value = window.userName(); showPricePanel(); $('#setm').hidden = false; $('#setName').focus(); };
   $('#setName').addEventListener('change', e => {
     try{ localStorage.setItem('app.user', e.target.value.trim()); }catch(err){}
     const m = J('proj.cur'); if(m && !m.author && window.userName()){ m.author = window.userName(); localStorage.setItem('proj.cur', JSON.stringify(m)); if(window.__proj) window.__proj.save(true); }

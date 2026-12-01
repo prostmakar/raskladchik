@@ -50,7 +50,48 @@
     if (!(tot > 0)) return w.map(() => s / w.length);
     return w.map(x => s * x / tot);
   }
-  const api = { KEY, MATS, THICK, defaults, normalize, load, save, metalRate, cutRate, calculate, share };
+  const tubeKey = 'tube.prices.v1';
+  const tubeThicknesses = THICK.filter(t => t <= 8);
+  const tubeRate = value => nonNeg(value, null);
+  function loadTube() {
+    let raw = {};
+    try { raw = JSON.parse(root.localStorage.getItem(tubeKey)) || {}; } catch (e) {}
+    const rates = {};
+    for (const thickness of tubeThicknesses) {
+      const rate = tubeRate(raw.rates && raw.rates[thickness]);
+      if (rate !== null) rates[thickness] = rate;
+    }
+    return { base: nonNeg(raw.base, 3), metalRate: nonNeg(raw.metalRate, 0), rates };
+  }
+  function saveTube(prices) {
+    try { root.localStorage.setItem(tubeKey, JSON.stringify(prices)); return true; } catch (e) { return false; }
+  }
+  const tubeWeights = parts => parts.every(p => p.mass > 0) ? parts.map(p => p.mass * p.qty) : parts.map(p => p.qty);
+  function calculateTube(groups, deliveryValue) {
+    const delivery = tubeRate(deliveryValue);
+    const parts = groups.flatMap(group => group.parts);
+    const deliveries = share(tubeWeights(parts), delivery);
+    let offset = 0;
+    const items = groups.map(group => {
+      const rate = tubeRate(group.rate), metalValue = tubeRate(group.metalValue);
+      const fixed = group.metalMode === 'fixed';
+      const metalShares = fixed ? share(tubeWeights(group.parts), metalValue) : [];
+      const details = group.parts.map((p, i) => {
+        const cut = rate === null ? null : p.length * p.qty * group.thickness * rate;
+        const metal = metalValue === null || (!fixed && metalValue > 0 && !(p.mass > 0)) ? null :
+          fixed ? metalShares[i] : metalValue * (p.mass || 0) * p.qty;
+        const shipment = delivery === null ? null : deliveries[offset];
+        offset++;
+        const total = cut === null || metal === null || shipment === null ? null : cut + metal + shipment;
+        return { ...p, cut, metal, delivery: shipment, total, unit: total === null ? null : total / p.qty };
+      });
+      return { label: group.label, details, cut: sumTube(details, 'cut'), metal: sumTube(details, 'metal'), total: sumTube(details, 'total') };
+    });
+    return { items, delivery, cut: sumTube(items, 'cut'), metal: sumTube(items, 'metal'), total: sumTube(items, 'total') };
+  }
+  const sumTube = (rows, key) => rows.some(row => row[key] === null) ? null : rows.reduce((sum, row) => sum + row[key], 0);
+  const tube = { thicknesses: tubeThicknesses, rate: tubeRate, load: loadTube, save: saveTube, calculate: calculateTube };
+  const api = { KEY, MATS, THICK, defaults, normalize, load, save, metalRate, cutRate, calculate, share, tube };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SheetPrice = api;
 })(typeof window !== 'undefined' ? window : globalThis);
