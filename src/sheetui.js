@@ -459,18 +459,38 @@
   }
 
   // ---------------------------------------------------------------- раскладка: настройки
+  const sheetDimensions = [['nW', 'W'], ['nH', 'H']];
   function cfgInputs() {
     const c = st.cfg;
     const preset = SHEETS.findIndex(([w, h]) => w === +c.W && h === +c.H);
-    $('#nSheet').value = preset >= 0 ? String(preset) : 'own';
-    $('#nOwn').hidden = preset >= 0;
-    [['nW', 'W'], ['nH', 'H'], ['nGap', 'gap'], ['nMar', 'margin'], ['nLead', 'lead']].forEach(([id, k]) => { const el = $('#' + id); if (document.activeElement !== el) el.value = String(c[k]).replace('.', ','); });
+    const own = c.ownSize || preset < 0;
+    $('#nSheet').value = own ? 'own' : String(preset);
+    $('#nOwn').hidden = !own;
+    [...sheetDimensions, ['nGap', 'gap'], ['nMar', 'margin'], ['nLead', 'lead']].forEach(([id, k]) => {
+      const el = $('#' + id);
+      if (document.activeElement !== el && !el.validity.customError) el.value = String(c[k]).replace('.', ',');
+    });
     document.querySelectorAll('#nMode button').forEach(b => b.classList.toggle('on', b.dataset.v === c.mode));
     $('#nRot').value = String(c.rot);
     $('#nMir').checked = !!c.mirror; $('#nHoles').checked = !!c.holes && c.mode !== 'rect'; $('#nHoles').disabled = c.mode === 'rect'; $('#nCommon').checked = !!c.common;
   }
-  $('#nSheet').addEventListener('change', e => { const v = e.target.value; if (v !== 'own') { const [w, h] = SHEETS[+v]; st.cfg.W = w; st.cfg.H = h; } $('#nOwn').hidden = v !== 'own'; changed(); });
-  [['nW', 'W'], ['nH', 'H'], ['nGap', 'gap'], ['nMar', 'margin'], ['nLead', 'lead']].forEach(([id, k]) => $('#' + id).addEventListener('input', e => {
+  $('#nSheet').addEventListener('change', e => {
+    const v = e.target.value;
+    st.cfg.ownSize = v === 'own';
+    if (!st.cfg.ownSize) {
+      [st.cfg.W, st.cfg.H] = SHEETS[+v];
+      for (const [id] of sheetDimensions) $('#' + id).setCustomValidity('');
+    }
+    changed();
+    if (st.cfg.ownSize) { $('#nW').focus(); $('#nW').select(); }
+  });
+  for (const [id, k] of sheetDimensions) $('#' + id).addEventListener('input', ({target}) => {
+    const value = num(target.value);
+    const valid = Number.isFinite(value) && value > 0;
+    target.setCustomValidity(valid ? '' : 'Введите размер листа больше нуля');
+    if (valid) { st.cfg[k] = value; changed(); }
+  });
+  [['nGap', 'gap'], ['nMar', 'margin'], ['nLead', 'lead']].forEach(([id, k]) => $('#' + id).addEventListener('input', e => {
     const v = num(e.target.value); if (isFinite(v) && v >= 0) { st.cfg[k] = v; changed(k === 'lead'); }
   }));
   $('#nMode').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.cfg.mode = b.dataset.v; changed(); });
@@ -527,6 +547,7 @@
   let worker = null, running = false, cancelled = false;
   async function runNest() {
     if (running) { stopNest(); return; }
+    if (!$('#nOwn').hidden && sheetDimensions.some(([id]) => !$('#' + id).reportValidity())) return;
     const c = st.cfg;
     const W = Math.max(+c.W, +c.H), H = Math.min(+c.W, +c.H);
     if (!(W > 0 && H > 0)) { toast('Укажите размер листа'); return; }
