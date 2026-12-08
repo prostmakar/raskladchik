@@ -1630,7 +1630,7 @@ function openBar(gi, pi){
   // по деталям
   const types = new Map();
   pt.items.forEach((it,i)=>{ const k=it.p.key; if(!types.has(k)) types.set(k,{key:k,name:it.p.name,L:it.p.g.L,n:0,color:g.color.get(k),idx:types.size}); types.get(k).n++; });
-  const rest = pt.rest + nb.t1;
+  const rest = pt.rest + (g.T1===undefined ? nb.t1 : g.T1);
   const partsLen = pt.items.reduce((s2,it)=>s2+it.p.g.L,0);
   const kv=(a,b,cls)=>`<div class="kv"><span>${a}</span><b${cls?` class="${cls}"`:''}>${b}</b></div>`;
   let bO=0, bF=0, bOk=true; for(const it of pt.items){ const pp=byId(it.p.key), a=pp&&areaOf(pp); if(!a){ bOk=false; continue; } bO+=a.outer; if(isFinite(a.full)) bF+=a.full; else bOk=false; }
@@ -1780,14 +1780,15 @@ function areaOf(p){
   return null;
 }
 const m2 = v => isFinite(v) ? fmt(v/1e6, v<1e5?4:v<1e6?3:2)+' м²' : '—';
-function barSvg(pt, S0, color, nb){
+function barSvg(pt, S0, color, nb, clamp){
   const S = pt.S || S0;
+  const t1 = clamp===undefined ? nb.t1 : clamp;
   // choose drawing plane: where the pieces vary most
   let va=0, vb=0; for(const it of pt.items){ if(it.o.lo.length!==4) continue; va+=Math.abs(it.o.lo[2]-it.o.lo[0])+Math.abs(it.o.ro[2]-it.o.ro[0]); vb+=Math.abs(it.o.lo[1]-it.o.lo[0])+Math.abs(it.o.ro[1]-it.o.ro[0]); }
   const k1 = vb>va ? 1 : 2, H=100;
   let poly='', lab='';
   if(nb.t0>0) poly+=`<rect x="0" y="0" width="${nb.t0}" height="${H}" fill="var(--muted)" opacity=".35"/>`;
-  if(nb.t1>0) poly+=`<rect x="${S-nb.t1}" y="0" width="${nb.t1}" height="${H}" fill="var(--muted)" opacity=".35"/>`;
+  if(t1>0) poly+=`<rect x="${S-t1}" y="0" width="${t1}" height="${H}" fill="var(--muted)" opacity=".35"/>`;
   for(const it of pt.items){
     const o=it.o, s=it.s;
     let pts;
@@ -1817,29 +1818,30 @@ function renderNest(){
   for(const [pk, parts] of groups){
     const S = num(nb.per[pk]) > 0 ? num(nb.per[pk]) : nb.S;
     const gp = nb.gapPer && nb.gapPer[pk]; const K = gp!==undefined && gp!=='' && isFinite(num(gp)) && num(gp)>=0 ? num(gp) : nb.kerf;
+    const cp = nb.clampPer && nb.clampPer[pk]; const T1 = cp!==undefined && cp!=='' && isFinite(num(cp)) && num(cp)>=0 ? num(cp) : nb.t1;
     const color=new Map(); parts.forEach((p,i)=>color.set(p.id, COLORS[i%COLORS.length]));
     const pieces=[]; for(const p of parts){ const q=Math.max(1,Math.round(num(p.qty))||1); const g=shapeOf(p); for(let i=0;i<q;i++) pieces.push({key:p.id, name:p.name||'Деталь', g: join?g:rectOf(g)}); }
     const stock = (nb.stock[pk]||[]).filter(x=>num(x.L)>0 && num(x.n)>0);
-    const R=C.nestWithStock(pieces, S, K, nb.t0, nb.t1, stock);
-    const R0 = join ? C.nestWithStock(pieces.map(x=>Object.assign({},x,{g:rectOf(x.g)})), S, K, nb.t0, nb.t1, stock) : R;
+    const R=C.nestWithStock(pieces, S, K, nb.t0, T1, stock);
+    const R0 = join ? C.nestWithStock(pieces.map(x=>Object.assign({},x,{g:rectOf(x.g)})), S, K, nb.t0, T1, stock) : R;
     const pr = profOf(parts[0]); const kgm = pr ? C.kgPerM(pr) : NaN;
     let aO=0, aF=0, aOk=true; for(const p of parts){ const a=areaOf(p), q=Math.max(1,Math.round(num(p.qty))||1); if(!a){ aOk=false; continue; } aO+=a.outer*q; if(isFinite(a.full)) aF+=a.full*q; else aOk=false; }
     // рез и вес по каждой детали профиля — для закупки
     const rowsP = parts.map(p=>{ const q=Math.max(1,Math.round(num(p.qty))||1), r=analysisOf(p), cut=r?C.summarize(r,p.mode).total:NaN, kg=partKg(p); return {name:p.name||'Деталь', q, cut, kg}; });
-    lastNest.push({pk,S,K,R,R0,kgm,stock,color,prof:profOf(parts[0]),aO,aF,aOk,rowsP});
+    lastNest.push({pk,S,K,T1,R,R0,kgm,stock,color,prof:profOf(parts[0]),aO,aF,aOk,rowsP});
     const waste = R.total? (1 - R.partsLen/R.total)*100 : 0;
-    const bizN = R.patterns.reduce((s,pt)=>s+(pt.rest+nb.t1>=nb.biz&&pt.rest>0?pt.n:0),0);
+    const bizN = R.patterns.reduce((s,pt)=>s+(pt.rest+T1>=nb.biz&&pt.rest>0?pt.n:0),0);
     const stockChips = (nb.stock[pk]||[]).map((x,i)=>`<span class="schip">${fmt(num(x.L),0)} мм × ${Math.round(num(x.n))||0}<button class="ic" data-sdel="${esc(pk)}" data-si="${i}" title="Убрать">×</button></span>`).join('');
     html+=`<div class="ncard"><div class="nhead"><h3>${esc(pk)}</h3>
       <div class="stats"><span>деталей <b>${pieces.length-R.too.length}</b></span><span>хлыстов <b>${R.bars}</b> × ${fmt(S,0)} мм</span>${R.stockBars?`<span class="gain">из отходов <b>${R.stockBars}</b> шт</span>`:''}<span>отход <b>${fmt(waste,1)}%</b></span><span title="Площадь под покрытие всех деталей этого профиля">покрытие <b>${m2(aO)}</b> нар.${aOk?` · <b>${m2(aF)}</b> полн.`:''}</span>${join&&R.sharedCuts?`<span>общих резов <b>${R.sharedCuts}</b></span>`:''}${join&&R0.bars>R.bars?`<span class="gain">стыковка сэкономила <b>${R0.bars-R.bars}</b> ${R0.bars-R.bars===1?'хлыст':'хлыста'}</span>`:''}${bizN?`<span>деловых остатков <b>${bizN}</b></span>`:''}</div>
-      <span class="spacer"></span><div class="nflds"><div class="fld"><span>Между деталями, мм</span><input type="text" inputmode="decimal" class="nm${K!==nb.kerf?' own':''}" data-gap="${esc(pk)}" value="${esc(nb.gapPer&&nb.gapPer[pk]!==undefined?nb.gapPer[pk]:'')}" placeholder="${nb.kerf}" title="Пусто — как основное (${nb.kerf} мм)"></div><div class="fld"><span>Хлыст для этого профиля, мм</span><input type="text" inputmode="decimal" class="nm" data-per="${esc(pk)}" value="${esc(nb.per[pk]||'')}" placeholder="${nb.S}"></div></div></div>
+      <span class="spacer"></span><div class="nflds"><div class="fld"><span>Нерабочий остаток (зажим), мм</span><input type="text" inputmode="decimal" class="nm${T1!==nb.t1?' own':''}" data-clamp="${esc(pk)}" value="${esc(nb.clampPer&&nb.clampPer[pk]!==undefined?nb.clampPer[pk]:'')}" placeholder="${nb.t1}" title="Пусто — как основное (${nb.t1} мм)"></div><div class="fld"><span>Между деталями, мм</span><input type="text" inputmode="decimal" class="nm${K!==nb.kerf?' own':''}" data-gap="${esc(pk)}" value="${esc(nb.gapPer&&nb.gapPer[pk]!==undefined?nb.gapPer[pk]:'')}" placeholder="${nb.kerf}" title="Пусто — как основное (${nb.kerf} мм)"></div><div class="fld"><span>Хлыст для этого профиля, мм</span><input type="text" inputmode="decimal" class="nm" data-per="${esc(pk)}" value="${esc(nb.per[pk]||'')}" placeholder="${nb.S}"></div></div></div>
       <div class="stockrow"><span class="lbl">Деловые отходы / трубы заказчика:</span>${stockChips||'<span class="meta">нет</span>'}
         <span class="sadd"><input type="text" inputmode="decimal" class="nm" placeholder="длина" data-sl="${esc(pk)}"><i>×</i><input type="text" inputmode="numeric" class="nm sm" placeholder="шт" value="1" data-sn="${esc(pk)}"><button class="btn small" data-sadd="${esc(pk)}">+ Добавить</button></span>
         ${R.unused.length?`<span class="meta">не пригодились: ${[...R.unused.reduce((m,L)=>m.set(L,(m.get(L)||0)+1),new Map())].map(([L,n])=>fmt(L,0)+' × '+n).join(', ')}</span>`:''}</div>`;
     if(R.too.length) html+=`<div class="nwarn">Не помещаются в хлыст (${R.too.length} шт): ${[...new Set(R.too.map(t=>t.name+' '+fmt(t.g.L,0)+' мм'))].map(esc).join(', ')}. Увеличьте длину хлыста или добавьте отход подходящей длины.</div>`;
     R.patterns.forEach((pt,pi)=>{
-      const rest = pt.rest + nb.t1, biz = rest>=nb.biz && pt.rest>0;
-      html+=`<div class="pat${pt.stock?' stk':''}" data-pat="${lastNest.length-1}:${pi}" title="Нажмите — детали этого хлыста"><div class="n">×${pt.n}${pt.stock?`<em>отход ${fmt(pt.S,0)}</em>`:''}</div>${barSvg(pt,S,color,nb)}<div class="rest ${biz?'biz':''}">ост. ${fmt(rest,0)} мм${biz?'<br>деловой':''}</div></div>`;
+      const rest = pt.rest + T1, biz = rest>=nb.biz && pt.rest>0;
+      html+=`<div class="pat${pt.stock?' stk':''}" data-pat="${lastNest.length-1}:${pi}" title="Нажмите — детали этого хлыста"><div class="n">×${pt.n}${pt.stock?`<em>отход ${fmt(pt.S,0)}</em>`:''}</div>${barSvg(pt,S,color,nb,T1)}<div class="rest ${biz?'biz':''}">ост. ${fmt(rest,0)} мм${biz?'<br>деловой':''}</div></div>`;
     });
     html+=`<div class="legend">${parts.map(p=>`<span><i style="background:${color.get(p.id)}"></i>${esc(p.name||'Деталь')} — ${fmt(partLen(p),1)} мм × ${Math.max(1,Math.round(num(p.qty))||1)}${(a=>a?`<em class="la" title="Площадь под покрытие 1 шт: наружная / полная">${m2(a.outer)}${isFinite(a.full)?' / '+m2(a.full):''} на 1 шт</em>`:'')(areaOf(p))}</span>`).join('')}</div></div>`;
   }
@@ -1867,6 +1869,7 @@ $('#nestOut').addEventListener('click',e=>{
 });
 $('#nestOut').addEventListener('keydown',e=>{ if(e.key==='Enter' && e.target.closest('.sadd')){ e.preventDefault(); e.target.closest('.sadd').querySelector('[data-sadd]').click(); } });
 $('#nestOut').addEventListener('change',e=>{ const gk=e.target.dataset.gap; if(gk!==undefined){ if(!st.nest.gapPer) st.nest.gapPer={}; const t=e.target.value.trim(), v=num(t); if(t!=='' && isFinite(v) && v>=0) st.nest.gapPer[gk]=v; else delete st.nest.gapPer[gk]; save(); renderNest(); return; }
+  const ck=e.target.dataset.clamp; if(ck!==undefined){ if(!st.nest.clampPer) st.nest.clampPer={}; const t=e.target.value.trim(), v=num(t); if(t!=='' && isFinite(v) && v>=0) st.nest.clampPer[ck]=v; else delete st.nest.clampPer[ck]; save(); renderNest(); return; }
   const pk=e.target.dataset.per; if(pk===undefined) return; const v=num(e.target.value); if(isFinite(v)&&v>0) st.nest.per[pk]=v; else delete st.nest.per[pk]; save(); renderNest(); });
 $('#btnNestCsv').addEventListener('click',saveTubeXlsx);
 function nestSheets(){
@@ -1877,12 +1880,12 @@ function nestSheets(){
   for(const g of lastNest){ const m=g.R.bars*g.S/1000, kg=g.kgm*m; TB+=g.R.bars; TM+=m; if(isFinite(kg)) TK+=kg; TS+=g.R.stockBars; let q=0,cut=0,w=0; for(const r of g.rowsP){ q+=r.q; if(isFinite(r.cut)) cut+=r.cut*r.q/1000; if(isFinite(r.kg)) w+=r.kg*r.q; } TQ+=q; TC+=cut; TW+=w;
     r1.push([g.pk,{v:g.S,s:'int'},{v:g.R.bars,s:'bint'},{v:m,s:'n1'},isFinite(kg)?{v:kg,s:'n1'}:'',g.R.stockBars||'',g.R.stockLen?{v:g.R.stockLen/1000,s:'n2'}:'',{v:g.R.partsLen/1000,s:'n2'},g.R.too.length||'',{v:q,s:'int'},{v:cut,s:'n2'},{v:w,s:'n2'}]); }
   r1.push([{v:'Итого',s:'b'},'',{v:TB,s:'bint'},{v:TM,s:'bn1'},{v:TK,s:'bn1'},TS||'','','','',{v:TQ,s:'bint'},{v:TC,s:'bn2'},{v:TW,s:'bn2'}]);
-  r1.push([],[{v:'Параметры',s:'b'}],['Расстояние между деталями (основное), мм',+nb.kerf],...lastNest.filter(g=>g.K!==nb.kerf).map(g=>['  '+g.pk+' — между деталями, мм',+g.K]),['Обрезка начала хлыста, мм',+nb.t0],['Нерабочий остаток (зажим), мм',+nb.t1],['Деловой остаток от, мм',+nb.biz],['Стыковка скосов',nb.join!==false?'да':'нет']);
+  r1.push([],[{v:'Параметры',s:'b'}],['Расстояние между деталями (основное), мм',+nb.kerf],...lastNest.filter(g=>g.K!==nb.kerf).map(g=>['  '+g.pk+' — между деталями, мм',+g.K]),['Обрезка начала хлыста, мм',+nb.t0],['Нерабочий остаток (зажим), мм',+nb.t1],...lastNest.filter(g=>g.T1!==nb.t1).map(g=>['  '+g.pk+' — нерабочий остаток (зажим), мм',+g.T1]),['Деловой остаток от, мм',+nb.biz],['Стыковка скосов',nb.join!==false?'да':'нет']);
   const stockRows=[]; for(const g of lastNest) for(const x of g.stock) stockRows.push([g.pk,{v:num(x.L),s:'int'},{v:Math.round(num(x.n)),s:'int'}]);
   if(stockRows.length){ r1.push([],[{v:'Деловые отходы / трубы заказчика',s:'b'}],[XH('Профиль'),XH('Длина, мм'),XH('Шт')],...stockRows);
     const un=[]; for(const g of lastNest) if(g.R.unused.length) un.push(g.pk+': '+g.R.unused.map(L=>fmt(L,0)).join(', ')); if(un.length) r1.push([{v:'Не пригодились: '+un.join('; '),s:'muted'}]); }
   const r2=[[{v:'Раскрой по хлыстам',s:'title'}],[],[XH('Профиль'),XH('Заготовка'),XH('Длина заготовки, мм'),XH('Таких заготовок'),XH('Схема раскроя (от начала хлыста)'),XH('Деталей'),XH('Остаток, мм'),XH('Деловой')]];
-  for(const g of lastNest){ for(const pt of g.R.patterns){ const rest=pt.rest+nb.t1;
+  for(const g of lastNest){ for(const pt of g.R.patterns){ const rest=pt.rest+(g.T1===undefined?nb.t1:g.T1);
       r2.push([g.pk,pt.stock?'отход / труба заказчика':'хлыст',{v:pt.S||g.S,s:'int'},{v:pt.n,s:'bint'},{v:pt.items.map(it=>`${it.p.name} ${n2(it.p.g.L)}${it.o.flip?' (развернуть)':''}${it.shared?' [общий рез]':''}`).join(' + '),s:'wrap'},pt.items.length,{v:rest,s:'n1'},rest>=nb.biz&&pt.rest>0?'да':'']); }
     if(g.R.too.length) r2.push([g.pk,{v:'Не помещаются: '+[...new Set(g.R.too.map(t=>t.name+' '+fmt(t.g.L,0)+' мм'))].join(', '),s:'muted'}]);
     r2.push([]); }
@@ -1978,7 +1981,7 @@ async function cutExport(){
       const nm=nameOf(g,pt,bi), S=pt.S||g.S;
       const list=[];
       for(const it of pt.items){ const p=byId(it.p.key); if(!p || p.src!=='xt' || lack.has(p.id)) continue; list.push({bytes: p.fmt==='STEP' ? igsOf.get(p.id) : srcBytes.get(p.id), M:TubeCut.barMatrix(p.res.fr, it.p.g, it.o, it.s)}); }
-      const info = { comment: ['Raskladchik v__APP_VER__', `Bar ${bi}: ${tr(g.pk)}, L=${S} mm, x${pt.n}${pt.stock?' (offcut)':''}`, `Gap ${g.K} mm, start trim ${nb.t0} mm, clamp ${nb.t1} mm`, `Parts: ${list.length}`] };
+      const info = { comment: ['Raskladchik v__APP_VER__', `Bar ${bi}: ${tr(g.pk)}, L=${S} mm, x${pt.n}${pt.stock?' (offcut)':''}`, `Gap ${g.K} mm, start trim ${nb.t0} mm, clamp ${g.T1===undefined?nb.t1:g.T1} mm`, `Parts: ${list.length}`] };
       await put(nm+'.igs', TubeCut.buildIGES(list, Object.assign({file: tr(nm)+'.igs'}, info)));
     }
     if(!Paths.api) return;
