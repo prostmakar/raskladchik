@@ -38,6 +38,23 @@ const cases = [
 let bad = 0, n = 0;
 const chk = (ok, msg) => { n++; if (!ok) { bad++; console.log('   НЕ: ' + msg); } };
 const near = (a, b, tol) => Math.abs(a - b) <= tol;
+// Старые проекты могли хранить торец на 32 мм у уголка длиной 1232 мм.
+{
+  const length = 1232;
+  const legacy = { length, shape: { L: length, A: 50, B: 50, sym: 'path', symmetric: true,
+    lo: [0, 0, 32.47], ro: [32.47, 32.47, 32.47], angL: 57, angR: 90 } };
+  const g = X.nestingShape(legacy);
+  const pieces = Array.from({ length: 12 }, () => ({ key: 'angle', g }));
+  const result = C.nestWithStock(pieces, 6000, 5, 5, 300, [{ L: 1500, n: 1 }, { L: 1600, n: 1 }]);
+  chk(g.envelope && g.L === length, 'уголок из сохранённого проекта занимает полный габарит');
+  chk(result.bars === 3 && result.stockBars === 1 && result.partsLen === length * 12 && result.sharedCuts === 0,
+    'полная длина учтена на хлыстах и деловом остатке, без общего реза');
+  chk(result.unused.length === 1 && result.unused[0] === 1500, 'короткий остаток не подходит с учётом зажима');
+  const count = result.patterns.reduce((sum, pattern) => sum + pattern.n * pattern.items.length, 0);
+  chk(count === 12 && result.patterns.every(p => p.items.every((it, i) =>
+    it.s >= 5 && it.s + length <= p.S - 300 && (!i || it.s - p.items[i - 1].s >= length + 5))),
+    'все уголки размещены внутри хлыста с нужным зазором');
+}
 function check(name, r, m, exp, src) {
   const s = C.summarize(r, 'both'), nh = Math.round(m.holeCut / 1) && m.nHoles;
   const p = r.prof || {};

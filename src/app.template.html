@@ -491,7 +491,7 @@ tr.needr td{background:color-mix(in srgb, var(--warnbg) 45%, transparent)}
 
 <div class="wrap" id="appTube" hidden>
   <header>
-    <h1><button class="home" data-go="home" title="К выбору: трубы или лист">←</button>Длина <span>реза</span> трубы <span class="projtag"></span></h1>
+    <h1><button class="home" data-go="home" title="К выбору: трубы или лист">←</button>Длина <span>реза</span> трубы</h1>
     <button class="btn primary costbtn" id="tubeCost">Рассчитать</button>
     <div class="cutbar"><button class="btn" id="cutBtn">Раскрой трубы <em>ТЕСТ</em></button><button class="btn" id="cutDir" hidden title="">📂 Папка раскроя</button><button class="btn" id="cutZzx" hidden title="Перевести файлы раскроя в .zzx через TubesT">→ .zzx</button></div>
     <div class="tabs" id="tabs">
@@ -1763,8 +1763,7 @@ function nestInputs(){ const n=st.nest; [['nS','S'],['nK','kerf'],['nT0','t0'],[
 let lastNest=[];
 $('#nJoin').addEventListener('change',e=>{ st.nest.join=e.target.checked; save(); renderNest(); });
 function shapeOf(p){
-  const L=partLen(p);
-  if(p.src==='xt'){ const s=p.res&&p.res.shape; if(s) return Object.assign({},s,{L:s.L||L}); return {L,A:1,B:1,sym:'rect',lo:[0,0,0,0],ro:[L,L,L,L],angL:90,angR:90}; }
+  if(p.src==='xt') return XTCut.nestingShape(p.res);
   return C.manualShape(p);
 }
 const rectOf = g => ({L:g.L,A:g.A,B:g.B,sym:'none',lo:[0,0,0,0],ro:[g.L,g.L,g.L,g.L],angL:90,angR:90});
@@ -1820,7 +1819,12 @@ function renderNest(){
     const gp = nb.gapPer && nb.gapPer[pk]; const K = gp!==undefined && gp!=='' && isFinite(num(gp)) && num(gp)>=0 ? num(gp) : nb.kerf;
     const cp = nb.clampPer && nb.clampPer[pk]; const T1 = cp!==undefined && cp!=='' && isFinite(num(cp)) && num(cp)>=0 ? num(cp) : nb.t1;
     const color=new Map(); parts.forEach((p,i)=>color.set(p.id, COLORS[i%COLORS.length]));
-    const pieces=[]; for(const p of parts){ const q=Math.max(1,Math.round(num(p.qty))||1); const g=shapeOf(p); for(let i=0;i<q;i++) pieces.push({key:p.id, name:p.name||'Деталь', g: join?g:rectOf(g)}); }
+    const pieces=[]; const byEnvelope=[];
+    for(const p of parts){
+      const q=Math.max(1,Math.round(num(p.qty))||1), g=shapeOf(p);
+      if(g.envelope) byEnvelope.push(p.name||'Деталь');
+      for(let i=0;i<q;i++) pieces.push({key:p.id, name:p.name||'Деталь', g: join?g:rectOf(g)});
+    }
     const stock = (nb.stock[pk]||[]).filter(x=>num(x.L)>0 && num(x.n)>0);
     const R=C.nestWithStock(pieces, S, K, nb.t0, T1, stock);
     const R0 = join ? C.nestWithStock(pieces.map(x=>Object.assign({},x,{g:rectOf(x.g)})), S, K, nb.t0, T1, stock) : R;
@@ -1839,6 +1843,7 @@ function renderNest(){
         <span class="sadd"><input type="text" inputmode="decimal" class="nm" placeholder="длина" data-sl="${esc(pk)}"><i>×</i><input type="text" inputmode="numeric" class="nm sm" placeholder="шт" value="1" data-sn="${esc(pk)}"><button class="btn small" data-sadd="${esc(pk)}">+ Добавить</button></span>
         ${R.unused.length?`<span class="meta">не пригодились: ${[...R.unused.reduce((m,L)=>m.set(L,(m.get(L)||0)+1),new Map())].map(([L,n])=>fmt(L,0)+' × '+n).join(', ')}</span>`:''}</div>`;
     if(R.too.length) html+=`<div class="nwarn">Не помещаются в хлыст (${R.too.length} шт): ${[...new Set(R.too.map(t=>t.name+' '+fmt(t.g.L,0)+' мм'))].map(esc).join(', ')}. Увеличьте длину хлыста или добавьте отход подходящей длины.</div>`;
+    if(join && byEnvelope.length) html+=`<div class="nwarn">Разложены по полной длине без стыковки: ${[...new Set(byEnvelope)].map(esc).join(', ')}.</div>`;
     R.patterns.forEach((pt,pi)=>{
       const rest = pt.rest + T1, biz = rest>=nb.biz && pt.rest>0;
       html+=`<div class="pat${pt.stock?' stk':''}" data-pat="${lastNest.length-1}:${pi}" title="Нажмите — детали этого хлыста"><div class="n">×${pt.n}${pt.stock?`<em>отход ${fmt(pt.S,0)}</em>`:''}</div>${barSvg(pt,S,color,nb,T1)}<div class="rest ${biz?'biz':''}">ост. ${fmt(rest,0)} мм${biz?'<br>деловой':''}</div></div>`;
@@ -1949,7 +1954,7 @@ async function cutExport(){
       let b=srcBytes.get(p.id);
       if(!b && p.path && Paths.api){ try{ b=await Paths.read(p.path); srcBytes.set(p.id,b); }catch(e){} }
       if(!b){ lack.set(p.id,'нет исходного файла'+(p.path?' по пути '+p.path:'')); continue; }
-      if(!p.res || !p.res.fr){ try{ p.res = XTCut.analyzeModel(p.fmt==='IGES'?IGES.toModel(b):STEP.toModel(b)); }catch(e){ lack.set(p.id, e.message); continue; } }
+      if(!p.res || !p.res.fr || p.res.ver!==XTCut.VER){ try{ p.res = XTCut.analyzeModel(p.fmt==='IGES'?IGES.toModel(b):STEP.toModel(b)); }catch(e){ lack.set(p.id, e.message); continue; } }
       if(p.fmt==='STEP' && !igsOf.has(p.id)){ const r=await stepToIges(b, n=>{ btn.textContent=n; }); if(r.err) lack.set(p.id, r.err); else { igsOf.set(p.id, r.igs); if(r.own) ownConv.push(p.name); } }
       await new Promise(r=>setTimeout(r,0));
     }

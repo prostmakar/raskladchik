@@ -278,7 +278,16 @@
   }
 
   // ---------- main analysis ----------
-  const VER = 2; // номер расчёта: сохранённые детали со старым номером пересчитываются по исходному файлу
+  const VER = 3; // номер расчёта: сохранённые детали со старым номером пересчитываются по исходному файлу
+  const pathCoversLength = (lo, ro, L) => lo.length > 0 && lo.length === ro.length &&
+    lo.every((x, k) => Number.isFinite(x) && Number.isFinite(ro[k]) && x <= ro[k]) &&
+    Math.abs(Math.min(...lo)) <= 0.05 && Math.abs(Math.max(...ro) - L) <= 0.05;
+  function nestingShape(r) {
+    const g = r.shape;
+    if (g && (g.sym !== 'path' || pathCoversLength(g.lo, g.ro, r.length))) return g;
+    return { L: r.length, A: g?.A ?? 1, B: g?.B ?? 1, sym: 'none',
+      lo: [0, 0, 0, 0], ro: Array(4).fill(r.length), angL: 90, angR: 90, envelope: true };
+  }
   function analyze(text) { return analyzeModel(fromXT(text)); }
   function analyzeModel(model) {
     const E = model.edges, F = model.faces;
@@ -499,13 +508,24 @@
         // положение торца в точке: ближайшая точка контура торца; для левого торца — дальняя по оси (там начинается металл)
         const zAt = (e, q, left) => { let bd = Infinity; for (const p of e.pts) { const d = Math.hypot(to2(p)[0] - q[0], to2(p)[1] - q[1]); if (d < bd) bd = d; }
           let z = left ? -Infinity : Infinity; for (const p of e.pts) { const q2 = to2(p); if (Math.hypot(q2[0] - q[0], q2[1] - q[1]) <= bd + 0.3) { const zz = dot(p, axis); z = left ? Math.max(z, zz) : Math.min(z, zz); } } return z - zmin; };
-        const srt = endPts.slice().sort((x, y) => x.z - y.z);
         const Lp = zmax - zmin;
-        const leftE = srt.length && srt[0].z - zmin < Lp / 2 ? srt[0] : null, rightE = srt.length && srt[srt.length - 1].z - zmin >= Lp / 2 ? srt[srt.length - 1] : null;
+        const leftE = leftEnd, rightE = right;
         const plo = samp.map(q => leftE ? zAt(leftE, q, true) : 0), pro = samp.map(q => rightE ? zAt(rightE, q, false) : Lp);
-        const mn = Math.min(...plo); for (let k = 0; k < NS; k++) { plo[k] = Math.round((plo[k] - mn) * 100) / 100; pro[k] = Math.round((pro[k] - mn) * 100) / 100; }
+        // Один связный контур может идти по обеим полкам от начала до конца детали.
+        // Стыковка допустима только по двум торцам, покрывающим реальный габарит.
+        const shift = Math.min(...plo);
+        const rounded = values => values.map(x => Math.round((x - shift) * 100) / 100);
+        const pathLo = rounded(plo), pathRo = rounded(pro);
+        const canJoin = leftE && rightE && pathCoversLength(plo, pro, Lp) && pathCoversLength(pathLo, pathRo, Lp);
+        const mn = canJoin ? shift : 0;
         const symm = kind === 'channel' || Math.abs(pa_ - pb_) < 0.05;
-        Object.assign(shape, { sym: 'path', symmetric: symm, lo: plo, ro: pro });
+        if (canJoin) {
+          Object.assign(shape, { L: Math.max(Lp, ...pathRo), sym: 'path', symmetric: symm, lo: pathLo, ro: pathRo });
+        } else {
+          const { A, B } = shape;
+          shape = { ...nestingShape({length: Lp}), A, B };
+          warnings.add('Стыковка по форме торцов недоступна — раскладка по полной длине детали');
+        }
         // открытый профиль: ось a — по хорде от кромки первой полки к кромке последней (одинаково для всех деталей профиля)
         const c0 = samp[0], c1 = samp[NS - 1]; const cl = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]) || 1; const u2 = [(c1[0] - c0[0]) / cl, (c1[1] - c0[1]) / cl], v2 = [-u2[1], u2[0]];
         const pe1 = add(mul(U, u2[0]), mul(V, u2[1])), pe2 = add(mul(U, v2[0]), mul(V, v2[1]));
@@ -521,7 +541,7 @@
       if (flat > 0.5) return null; // не плоский торец (седло и т.п.)
       return Math.asin(Math.min(1, Math.abs(dot(n, axis)))) * 180 / Math.PI;
     });
-    if (shape && endAng.length === 2) { if (endAng[0] !== null) shape.angL = endAng[0]; if (endAng[1] !== null) shape.angR = endAng[1]; }
+    if (shape && !shape.envelope && endAng.length === 2) { if (endAng[0] !== null) shape.angL = endAng[0]; if (endAng[1] !== null) shape.angR = endAng[1]; }
     // для 3D-просмотра: рёбра (0,1 мм), номер контура реза у режущих
     const cutOf = new Map(); let ci = 0; for (const es of groups.values()) { for (const e of es) cutOf.set(e, ci); ci++; }
     const q1 = v => Math.round(v * 10) / 10;
@@ -566,6 +586,6 @@
     return { total: endsLen + otherLen, endsLen, nEndsKept: keepN, nEndsFound: ends.length, endLens: ends.map(c => c.len), otherLen, pierces: keepN + others.length, groups: [...groups.values()] };
   }
 
-  root.XTCut = { VER, buildModel, edgeGeom, analyze, analyzeModel, fromXT, summarize, scan, resolve, bodyText, vec: { sub, add, mul, dot, cross, len, norm } };
+  root.XTCut = { VER, buildModel, edgeGeom, analyze, analyzeModel, nestingShape, fromXT, summarize, scan, resolve, bodyText, vec: { sub, add, mul, dot, cross, len, norm } };
   if (typeof module !== 'undefined') module.exports = root.XTCut;
 })(typeof window !== 'undefined' ? window : globalThis);
