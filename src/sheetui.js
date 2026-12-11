@@ -537,10 +537,10 @@
 
   // свой зазор и свой лист у группы «материал + толщина» (пусто — как в общих настройках)
   const perOf = key => (st.cfg.per && st.cfg.per[key]) || {};
-  function optFor(base, key) {
-    const o = Object.assign({}, base), p = perOf(key);
+  function optFor(base, key, p = perOf(key)) {
+    const o = Object.assign({}, base);
     if (num(p.gap) >= 0 && String(p.gap).trim() !== '') o.gap = num(p.gap);
-    const w = num(p.W), h = num(p.H);
+    const w = num(p.W) || base.W, h = num(p.H) || base.H;
     if (w > 0 && h > 0) { o.W = Math.max(w, h); o.H = Math.min(w, h); }
     return o;
   }
@@ -579,28 +579,50 @@
     st.dirty = false; renderResult();
   }
   // поменяли зазор или лист у группы — перекладываем только её
-  async function renestGroup(key) {
+  async function renestGroup(key, fields) {
     if (!st.result || running) return;
     const { groups } = nestParts(); const g = groups.find(x => x.key === key);
     const gi = st.result.groups.findIndex(x => x.key === key);
     if (!g || gi < 0) { st.dirty = true; save(); renderNestState(); return; }
-    const go = optFor(st.result.opt, key);
+    const go = optFor(st.result.opt, key, fields);
     running = true; cancelled = false; $('#nProg').hidden = false; prog(0, groupLabel(g.mat, g.t) + ' — раскладка…');
     $('#nRun').textContent = 'Остановить'; $('#nRun').classList.remove('primary');
     const parts = g.list.map(p => ({ id: p.id, qty: p.qty, polys: p.polys, area: p.area, cut: p.cut, pierces: p.pierces, rect: p.rect }));
     const r = await nestOne(parts, go, (f, t) => prog(f, groupLabel(g.mat, g.t) + ' — ' + (t || '')));
     running = false; $('#nRun').textContent = 'Разложить'; $('#nRun').classList.add('primary'); $('#nProg').hidden = true;
     if (!r || cancelled) return;
+    st.cfg.per = st.cfg.per || {};
+    st.cfg.per[key] = fields;
     st.result.groups[gi] = Object.assign({}, g, { r, opt: go });
     save(); renderResult();
   }
-  $('#nOut').addEventListener('change', e => {
-    const el = e.target.closest('[data-per]'); if (!el) return;
-    const [key, k] = el.dataset.per.split('§'); const v = el.value.trim();
-    if (v !== '' && !(num(v) >= 0)) { toast('Введите число'); return; }
-    st.cfg.per = st.cfg.per || {}; const p = Object.assign({}, st.cfg.per[key]); if (v === '') delete p[k]; else p[k] = v;
-    if (Object.keys(p).length) st.cfg.per[key] = p; else delete st.cfg.per[key];
-    save(); renestGroup(key);
+  const groupDrafts = new WeakMap();
+  function drafts() {
+    if (!groupDrafts.has(st.result)) groupDrafts.set(st.result, new Map());
+    return groupDrafts.get(st.result);
+  }
+  $('#nOut').addEventListener('input', e => {
+    const form = e.target.closest('[data-group-form]');
+    if (form) drafts().set(form.dataset.groupForm, Object.fromEntries(new FormData(form)));
+  });
+  $('#nOut').addEventListener('submit', e => {
+    const form = e.target.closest('[data-group-form]');
+    if (!form) return;
+    e.preventDefault();
+    if (running) { toast('Дождитесь завершения раскладки'); return; }
+    const fields = {};
+    for (const [name, raw] of new FormData(form)) {
+      const value = raw.trim();
+      if (!value) continue;
+      const n = num(value);
+      if (!Number.isFinite(n) || (name === 'gap' ? n < 0 : n <= 0)) {
+        toast(name === 'gap' ? 'Укажите неотрицательный зазор' : 'Укажите положительный размер листа');
+        form.elements[name].focus();
+        return;
+      }
+      fields[name] = value;
+    }
+    renestGroup(form.dataset.groupForm, fields);
   });
   function nestOne(parts, opt, onProg) {
     return new Promise(resolve => {
@@ -679,12 +701,12 @@
       ${R.skipped.length ? `<div class="nwarn">Пропущены (ошибка чтения): ${R.skipped.map(esc).join(', ')}</div>` : ''}
     </div>`;
     groups.forEach((x, gi) => {
-      const g = x.g, opt = x.opt, per = perOf(g.key), base = st.result.opt;
-      const fld = (k, lbl, val, ph) => `<div class="fld"><span>${lbl}</span><input type="text" inputmode="decimal" class="nm${val !== undefined && val !== '' ? ' own' : ''}" data-per="${esc(g.key)}§${k}" value="${esc(val === undefined ? '' : val)}" placeholder="${esc(ph)}"></div>`;
+      const g = x.g, opt = x.opt, per = drafts().get(g.key) || perOf(g.key), base = st.result.opt;
+      const fld = (k, lbl, val, ph) => `<div class="fld"><span>${lbl}</span><input type="text" inputmode="decimal" class="nm${val !== undefined && val !== '' ? ' own' : ''}" name="${k}" value="${esc(val === undefined ? '' : val)}" placeholder="${esc(ph)}"></div>`;
       const unpl = g.r.unplaced.map(u => { const p = x.byPid.get(u.id); return `${esc(p ? p.name : u.id)} — ${u.n} шт (${esc(u.reason)})`; });
       const gases = [...new Set(g.list.map(p => p.gas))].map(k => GASES[k] ? GASES[k].short : k).join(', ');
       html += `<div class="ghead"><h2>${esc(groupLabel(g.mat, g.t))}</h2><div class="stats"><span>листов <b>${x.sheets}</b></span><span>рез <b class="acc">${fmt(x.total, 2)} м</b></span><span>деталей <b>${x.parts}</b></span><span>покрытие <b>${areaTxt(x.a1, x.af, x.afOk)}</b></span><span>вес деталей <b>${x.partsMass ? fmt(x.partsMass, 1) + ' кг' : '—'}</b></span><span>металл <b>${isFinite(x.metal) ? fmt(x.metal, 0) + ' кг' : '—'}</b></span><span>газ: ${esc(gases)}</span></div>
-        <div class="nflds gper">${fld('gap', 'Между деталями, мм', per.gap, fmt(base.gap, 1))}${fld('W', 'Лист, мм', per.W, fmt(base.W, 0))}<span class="gx">×</span>${fld('H', '&nbsp;', per.H, fmt(base.H, 0))}</div></div>`;
+        <form class="nflds gper" data-group-form="${esc(g.key)}">${fld('gap', 'Между деталями, мм', per.gap, fmt(base.gap, 1))}${fld('W', 'Лист, мм', per.W, fmt(base.W, 0))}<span class="gx">×</span>${fld('H', '&nbsp;', per.H, fmt(base.H, 0))}<button type="submit" class="btn primary">Разложить</button></form></div>`;
       if (unpl.length) html += `<div class="ncard"><div class="nwarn">Не разложены: ${unpl.join('; ')}</div></div>`;
       let no = 0;
       g.r.sheets.forEach((s, si) => {
