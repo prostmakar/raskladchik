@@ -1828,7 +1828,8 @@ function renderNest(){
     const stock = (nb.stock[pk]||[]).filter(x=>num(x.L)>0 && num(x.n)>0);
     const R=C.nestWithStock(pieces, S, K, nb.t0, T1, stock);
     const R0 = join ? C.nestWithStock(pieces.map(x=>Object.assign({},x,{g:rectOf(x.g)})), S, K, nb.t0, T1, stock) : R;
-    const pr = profOf(parts[0]); const kgm = pr ? C.kgPerM(pr) : NaN;
+    const pr = profOf(parts[0]);
+    const kgm = pr ? C.kgPerM(pr.stockArea ? { ...pr, area: pr.stockArea } : pr) : NaN;
     let aO=0, aF=0, aOk=true; for(const p of parts){ const a=areaOf(p), q=Math.max(1,Math.round(num(p.qty))||1); if(!a){ aOk=false; continue; } aO+=a.outer*q; if(isFinite(a.full)) aF+=a.full*q; else aOk=false; }
     // рез и вес по каждой детали профиля — для закупки
     const rowsP = parts.map(p=>{ const q=Math.max(1,Math.round(num(p.qty))||1), r=analysisOf(p), cut=r?C.summarize(r,p.mode).total:NaN, kg=partKg(p); return {name:p.name||'Деталь', q, cut, kg}; });

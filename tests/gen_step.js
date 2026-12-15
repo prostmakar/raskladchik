@@ -16,6 +16,12 @@ function roundRect(w, h, r, cut, x0 = 0, y0 = 0) { // против часово�
   return s;
 }
 const sections = {
+  splitRound(d, t, sweep) {
+    const c = [0, 0], r = d / 2;
+    const outer = [A(c, r, 0, sweep / 2, true), A(c, r, sweep / 2, sweep, true)];
+    const inner = [A(c, r - t, sweep, sweep / 2), A(c, r - t, sweep / 2, 0)];
+    return { loops: [[...outer, L(outer[1].b, inner[0].a), ...inner, L(inner[1].b, outer[0].a)]] };
+  },
   rect(a, b, t, R) { const r = Math.max(0, R - t); return { loops: [roundRect(a, b, R, true), roundRect(a - 2 * t, b - 2 * t, r, false, t, t)], area: a * b - (a - 2 * t) * (b - 2 * t) - (4 - Math.PI) * (R * R - r * r), cutLen: 2 * (a + b) - (8 - 2 * Math.PI) * R }; },
   round(d, t) { const P = Math.PI, c = [0, 0], ri = d / 2 - t; return { loops: [[A(c, d / 2, 0, P, true), A(c, d / 2, P, 2 * P, true)], [A(c, ri, 0, P), A(c, ri, P, 2 * P)]], area: P * (d * d / 4 - ri * ri), cutLen: P * d }; },
   // уголок: полки a (по x) и b (по y), наружный угол в нуле; режутся наружные стороны полок

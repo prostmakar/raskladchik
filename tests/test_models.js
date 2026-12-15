@@ -86,6 +86,24 @@ function gapCheck(name, bytes, r, K, iges) {
     }
   }
 }
+// Труба с продольным вырезом: обе дуги и образующие составляют один рез.
+for (const degrees of [90, 180, 236, 345]) for (const rot of rots) {
+  const sweep = degrees * Math.PI / 180;
+  const { bytes } = G.build(S.splitRound(60, 3, sweep), 44, { rot, shift: [70, -50, 23] });
+  const ig = S2.convert(bytes);
+  for (const [fmt, model] of [['STEP', ST.toModel(bytes)], ['IGES', I.toModel(ig)]]) {
+    const r = X.analyzeModel(model);
+    chk(r.prof.type === 'round' && r.prof.a === 60 && r.prof.t === 3, fmt + ': труба с вырезом Ø60×3');
+    chk(near(r.prof.area, sweep * 28.5 * 3, 0.02), fmt + ': площадь сектора');
+    chk(near(r.prof.stockArea, Math.PI * 57 * 3, 0.02), fmt + ': площадь исходной трубы');
+    chk(near(r.length, 44, 0.01) && !r.shape.envelope && !r.warnings.length, fmt + ': прямые торцы');
+    for (const mode of ['both', 'one', 'none']) {
+      const s = C.summarize(r, mode);
+      chk(s.pierces === 1 && near(s.total, 60 * sweep + 88, 0.01), fmt + ': общий контур ' + mode);
+    }
+    gapCheck('труба с вырезом', fmt === 'STEP' ? bytes : ig, r, 3, fmt === 'IGES');
+  }
+}
 for (const [name, sec, len, opt, exp] of cases) {
   const before = bad;
   rots.forEach((R, ri) => {

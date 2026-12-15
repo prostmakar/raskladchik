@@ -278,7 +278,29 @@
   }
 
   // ---------- main analysis ----------
-  const VER = 3; // номер расчёта: сохранённые детали со старым номером пересчитываются по исходному файлу
+  const VER = 4; // номер расчёта: сохранённые детали со старым номером пересчитываются по исходному файлу
+  // Продольный вырез размыкает сечение, но ось и диаметр исходной трубы
+  // по-прежнему задаются двумя концентрическими цилиндрами.
+  function splitTubeSection(faces, axis, t, tol) {
+    const ref = faces.find(f => f.outer && f.surf.kind === 'cylinder')?.surf;
+    if (ref?.kind !== 'cylinder' || !(ref.r > t)) return null;
+    const matches = (s, r) => s?.kind === 'cylinder' &&
+      Math.abs(dot(norm(s.a), axis)) > 1 - 1e-6 &&
+      Math.abs(s.r - r) < tol && len(cross(sub(s.p, ref.p), axis)) < tol;
+    if (faces.some(f => f.outer && f.surf.kind !== 'plane' && !matches(f.surf, ref.r))) return null;
+    if (!faces.some(f => !f.outer && matches(f.surf, ref.r - t))) return null;
+    // У сектора до 180° боковые срезы лежат на выпуклой оболочке.
+    // Проверяем, что они соединяют обе цилиндрические стенки.
+    const sides = faces.filter(f => f.surf?.kind === 'plane' &&
+      Math.abs(dot(norm(f.surf.n), axis)) < 1e-4 && f.pts.length);
+    if (sides.length < 2) return null;
+    for (const side of sides) {
+      const radii = side.pts.map(p => len(cross(sub(p, ref.p), axis)));
+      if (Math.abs(Math.min(...radii) - (ref.r - t)) > tol ||
+          Math.abs(Math.max(...radii) - ref.r) > tol) return null;
+    }
+    return ref;
+  }
   const pathCoversLength = (lo, ro, L) => lo.length > 0 && lo.length === ro.length &&
     lo.every((x, k) => Number.isFinite(x) && Number.isFinite(ro[k]) && x <= ro[k]) &&
     Math.abs(Math.min(...lo)) <= 0.05 && Math.abs(Math.max(...ro) - L) <= 0.05;
@@ -368,7 +390,11 @@
       for (let i = 1; i < ss.length; i++) if (ss[i] - ss[i - 1] > gmax) { gmax = ss[i] - ss[i - 1]; gi = i; }
       return gi < 0 ? [ss[0], ss[ss.length - 1]] : [ss[gi], ss[gi - 1] + PER];
     };
-    const outerF = [...F.values()].filter(f => f.outer);
+    const splitTube = splitTubeSection(faces, axis, t, tol);
+    if (splitTube) {
+      for (const face of faces) if (face.surf?.kind === 'plane') face.outer = false;
+    }
+    const outerF = faces.filter(f => f.outer);
     for (const f of outerF) f.iv = intervalOf(f.pts.map(to2));
     // покрытие периметра
     const cov = []; for (const f of outerF) if (f.iv) { const [a, b] = f.iv; if (b <= PER) cov.push([a, b]); else { cov.push([a, PER]); cov.push([0, b - PER]); } }
@@ -380,7 +406,7 @@
         if (best > 0.12 * PER && best > 2 * (isFinite(t) ? t : 1)) openGap = { s0: g[0], s1: g[1], len: best }; }
     }
     let kind = 'closed', chanWeb = null;
-    if (openGap && isFinite(t)) {
+    if (openGap && !splitTube && isFinite(t)) {
       // торцы полок (кромки шириной ~t у края разрыва) — не режутся отдельно и не входят в путь реза
       const w = 2.6 * t, cyc = x => ((x % PER) + PER) % PER;
       const inRange = (iv, a, b) => { const x0 = cyc(iv[0]), L = iv[1] - iv[0]; const A = cyc(a); const off = cyc(x0 - A); return off + L <= cyc(b - a) + 1e-6; };
@@ -428,6 +454,8 @@
       let isEnd = gap < Math.PI / 4; // wraps around the whole profile
       if (kind !== 'closed') { const iv = intervalOf(pts.map(to2)); isEnd = !!iv && (iv[1] - iv[0]) >= 0.85 * pathLen; }
       const zs = pts.map(p => dot(p, axis));
+      // Общий контур с продольными резами нельзя удалить отключением торцовки.
+      if (splitTube && Math.min(...zs) <= zmin + tol && Math.max(...zs) >= zmax - tol) isEnd = false;
       let label = isEnd ? 'Торец' : 'Вырез';
       let key = label;
       if (!isEnd && es.length === 1 && es[0].ring && es[0].r) {
@@ -458,6 +486,7 @@
       const along = H.map(p => p[0] * g2[0] + p[1] * g2[1]), across = H.map(p => -p[0] * g2[1] + p[1] * g2[0]);
       pb_ = r1(Math.max(...along) - Math.min(...along)); pa_ = r1(Math.max(...across) - Math.min(...across));
     }
+    if (splitTube) w = h = 2 * splitTube.r;
     const profile = round ? 'Ø' + r1(Math.max(w, h)) : pa_ + '×' + pb_;
     const prof = { type: round ? 'round' : kind === 'angle' ? 'angle' : kind === 'channel' ? 'channel' : 'rect', a: round ? r1(Math.max(w, h)) : pa_, b: round ? '' : pb_, t: thick };
 
@@ -468,7 +497,12 @@
       if (op) { const n = norm(op.surf.n); dA = [dot(n, U), dot(n, V)]; }
       const dB = [-dA[1], dA[0]];
       const pa = H.map(p => p[0] * dA[0] + p[1] * dA[1]), pb = H.map(p => p[0] * dB[0] + p[1] * dB[1]);
-      const aMin = Math.min(...pa), aMax = Math.max(...pa), bMin = Math.min(...pb), bMax = Math.max(...pb);
+      // Центрировать на хлысте по оси трубы, даже если вырез сместил габарит.
+      const center = splitTube && to2(splitTube.p);
+      const aMin = splitTube ? center[0] - splitTube.r : Math.min(...pa);
+      const aMax = splitTube ? center[0] + splitTube.r : Math.max(...pa);
+      const bMin = splitTube ? center[1] - splitTube.r : Math.min(...pb);
+      const bMax = splitTube ? center[1] + splitTube.r : Math.max(...pb);
       const A = aMax - aMin, B = bMax - bMin;
       const corner = k => { const ca = (k >> 1) ? aMax : aMin, cb = (k & 1) ? bMax : bMin; return [ca * dA[0] + cb * dB[0], ca * dA[1] + cb * dB[1]]; };
       const sorted = endPts.slice().sort((x, y) => x.z - y.z);
@@ -570,6 +604,17 @@
         if (Math.abs(shoelace(hull2(fc.pts.map(to2)))) < 0.98 * hullA) continue;
         sa = Math.max(sa, fc.area * c); }
       if (sa > 0 && sa <= hullA * 1.001) prof.area = Math.round(sa * 100) / 100; }
+    if (splitTube) {
+      // Для прямого сектора площадь детали задают дуги, закупается целая труба.
+      prof.stockArea = Math.PI * t * (2 * splitTube.r - t);
+      const arcAt = z => cut.filter(e => e.kind === 'circle' &&
+        e.g.pts.every(p => Math.abs(dot(p, axis) - z) < tol))
+        .reduce((sum, e) => sum + e.g.len, 0);
+      const arc = arcAt(zmin);
+      if (arc > 0 && Math.abs(arc - arcAt(zmax)) < tol) {
+        prof.area = arc * t * (1 - t / (2 * splitTube.r));
+      }
+    }
     return { length: zmax - zmin, profile: profile + (thick ? '×' + String(thick).replace('.', ',') : ''), prof, shape, contours, warnings: [...warnings], ver: VER, nEdges: E.length, nFaces: F.size, view: { edges: view, axis }, fr, endAng, areaOuter, areaFull, areaApprox };
   }
 

@@ -20,7 +20,8 @@ for (const f of files) {
     for (const o of ors) { parts.push({ bytes: b, M: TC.barMatrix(r.fr, g, o, s) }); spans.push([s + Math.min(...o.lo), s + Math.max(...o.ro), o]); s += g.L + 10; }
     for (let i = 0; i < parts.length; i++) {
       const one = isStep(f) ? TC.buildSTEP([parts[i]], {}) : TC.buildIGES([parts[i]], {});
-      const r2 = X.analyzeModel(model(f, one));
+      const exported = model(f, one);
+      const r2 = X.analyzeModel(exported);
       const ax = r2.view.axis; const okAx = Math.abs(Math.abs(ax[0]) - 1) < 1e-6;
       const okL = Math.abs(r2.length - r.length) < 0.01;
       // торцы на углах сечения: совпадают с раскладкой
@@ -28,7 +29,12 @@ for (const f of files) {
       const x0 = Math.min(...xs), x1 = Math.max(...xs);
       const okX = x0 > spans[i][0] - 0.5 - g.L && Math.abs(x1 - x0 - r.length) < 0.01 && x0 >= spans[i][0] - Math.max(...g.lo) - 0.01 - g.L * 0 - 50 ;
       const ys = []; const zs = []; for (const e of r2.view.edges) for (const p of e.p) { ys.push(p[1]); zs.push(p[2]); }
-      const cy = (Math.min(...ys) + Math.max(...ys)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2;
+      // У трубы с вырезом центр оставшегося габарита смещён относительно оси.
+      const cylinder = r.prof.type === 'round' && [...exported.faces.values()].find(face =>
+        face.surf?.kind === 'cylinder' && Math.abs(face.surf.r * 2 - r.prof.a) < 0.06 &&
+        Math.abs(face.surf.a[0]) > 0.999999);
+      const cy = cylinder ? cylinder.surf.p[1] : (Math.min(...ys) + Math.max(...ys)) / 2;
+      const cz = cylinder ? cylinder.surf.p[2] : (Math.min(...zs) + Math.max(...zs)) / 2;
       const okC = Math.abs(cy) < 0.05 && Math.abs(cz) < 0.05;
       const lo2 = r2.shape.lo, ro2 = r2.shape.ro;
       const okE = r2.shape.sym === g.sym;
