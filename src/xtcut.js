@@ -278,7 +278,61 @@
   }
 
   // ---------- main analysis ----------
-  const VER = 4; // номер расчёта: сохранённые детали со старым номером пересчитываются по исходному файлу
+  const VER = 5; // номер расчёта: сохранённые детали со старым номером пересчитываются по исходному файлу
+  // У монтажного шипа может быть небольшой зазор с обеих сторон стенки.
+  // Проецируем его на наружную стенку, сохраняя исходную модель для экспорта.
+  function endTabs(faces, axis, tol) {
+    const paths = new Map(), tabFaces = new Set(), capAreas = new Map();
+    const parallel = (a, b) => Math.abs(dot(norm(a), norm(b))) > 0.999999;
+    const adjacent = (edge, face) => faces.get(edge.faces.find(id => id !== face.idx));
+    for (const cap of faces.values()) {
+      if (cap.surf?.kind !== 'plane' || !parallel(cap.surf.n, axis) || cap.loops?.length < 3) continue;
+      for (const edge of cap.edges) {
+        const wall = adjacent(edge, cap);
+        if (edge.kind !== 'line' || !wall?.outer || wall.surf.kind !== 'plane') continue;
+        const start = edge.g.pts[0], dir = norm(sub(edge.g.pts.at(-1), start));
+        const normal = norm(wall.surf.n);
+        const tabs = [];
+        for (const base of cap.edges) {
+          const face = adjacent(base, cap);
+          if (base.kind !== 'line' || face?.surf?.kind !== 'plane' || face.outer ||
+              !parallel(face.surf.n, normal) || face.edges.length !== 4 ||
+              !face.edges.every(e => e.kind === 'line')) continue;
+          const inset = dot(sub(base.g.pts[0], start), normal);
+          if (Math.abs(inset) > 0.25) continue;
+          const positions = base.g.pts.map(p => dot(sub(p, start), dir));
+          const lo = Math.min(...positions), hi = Math.max(...positions);
+          if (lo < -tol || hi > edge.g.len + tol || hi - lo < tol) continue;
+          const tip = face.edges.find(e => e !== base && parallel(sub(e.g.pts.at(-1), e.g.pts[0]), dir));
+          if (!tip || Math.abs(tip.g.len - base.g.len) > tol) continue;
+          const height = dot(sub(tip.g.pts[0], start), axis);
+          if (Math.abs(height) < tol || wall.pts.some(p => dot(sub(p, start), axis) * Math.sign(height) > tol)) continue;
+          const end = adjacent(tip, face);
+          if (end?.surf?.kind !== 'plane' || !parallel(end.surf.n, axis)) continue;
+          const depths = end.pts.map(p => dot(sub(p, start), normal));
+          const depth = Math.max(...depths) - Math.min(...depths);
+          if (depth <= 0.2) continue;
+          tabs.push({ lo, hi, height, end, area: depth * (hi - lo) });
+        }
+        if (!tabs.length) continue;
+        tabs.sort((a, b) => a.lo - b.lo);
+        if (tabs.some((tab, i) => i && tab.lo < tabs[i - 1].hi)) continue;
+        const pts = [start];
+        let length = edge.g.len;
+        for (const tab of tabs) {
+          const a = add(start, mul(dir, tab.lo)), b = add(start, mul(dir, tab.hi));
+          const offset = mul(axis, tab.height);
+          pts.push(a, add(a, offset), add(b, offset), b);
+          length += 2 * Math.abs(tab.height);
+          capAreas.set(cap, (capAreas.get(cap) || 0) + tab.area);
+          for (const e of tab.end.edges) tabFaces.add(adjacent(e, tab.end));
+        }
+        pts.push(edge.g.pts.at(-1));
+        paths.set(edge, { ...edge, g: { pts, len: length } });
+      }
+    }
+    return { paths, tabFaces, capAreas };
+  }
   // Продольный вырез размыкает сечение, но ось и диаметр исходной трубы
   // по-прежнему задаются двумя концентрическими цилиндрами.
   function splitTubeSection(faces, axis, t, tol) {
@@ -360,17 +414,26 @@
       fc.outer = compat(fc, axis) && fc.pts.length > 0 && fc.pts.every(p => distToPoly(to2(p), H) < tol);
     }
     if (![...F.values()].some(f => f.outer)) throw new Error('Не найдена наружная поверхность трубы (профиль не выпуклый?)');
+    const { paths, tabFaces, capAreas } = endTabs(F, axis, tol);
     const r1 = x => Math.round(x * 10) / 10;
     // толщина стенки
     let t = Infinity;
     const faces = [...F.values()];
+    const wallSamples = [];
     for (const o of faces) {
       if (!o.outer || !o.surf) continue;
       if (o.surf.kind === 'plane') {
         const n = norm(o.surf.n), p0 = o.surf.p;
+        let wall = Infinity;
         for (const f of faces) if (!f.outer && f.surf && f.surf.kind === 'plane' && compat(f, axis) && Math.abs(dot(norm(f.surf.n), n)) > 0.9999) {
-          const d = Math.abs(dot(sub(f.surf.p, p0), n)); if (d > 0.2 && d < t) t = d;
+          if (tabFaces.has(f)) continue;
+          const d = Math.abs(dot(sub(f.surf.p, p0), n));
+          if (d <= 0.2) continue;
+          t = Math.min(t, d);
+          // Маленькая грань паза или шипа не представляет всю стенку.
+          if (o.area > 0 && f.area >= o.area / 4) wall = Math.min(wall, d);
         }
+        if (isFinite(wall)) wallSamples.push({ n, p0, wall });
       } else if (o.surf.kind === 'cylinder') {
         const a = norm(o.surf.a), c0 = o.surf.p;
         for (const f of faces) if (!f.outer && f.surf && f.surf.kind === 'cylinder' && Math.abs(dot(norm(f.surf.a), a)) > 0.9999) {
@@ -427,7 +490,8 @@
     const pathLen = PER - (openGap ? openGap.len : 0) - outerF.filter(f => f.tip && f.iv).reduce((s2, f) => s2 + (f.iv[1] - f.iv[0]), 0);
 
     // cut edges
-    const cut = E.filter(e => { const a = F.get(e.faces[0]), b = F.get(e.faces[1]);
+    const profileEdges = E.map(e => paths.get(e) || e);
+    const cut = profileEdges.filter(e => { const a = F.get(e.faces[0]), b = F.get(e.faces[1]);
       if ((a && a.tip) || (b && b.tip)) return false; // кромки полок открытого профиля
       return (!!(a && a.outer)) !== (!!(b && b.outer)); });
 
@@ -479,6 +543,22 @@
       w = Math.max(...pa) - Math.min(...pa); h = Math.max(...pb) - Math.min(...pb);
     }
     const round = kind === 'closed' && ![...F.values()].some(f => f.outer && f.surf.kind === 'plane');
+    // Разбитые на несколько граней наружные плоскости учитываем по одному разу.
+    if (kind === 'closed' && wallSamples.length >= 3) {
+      const sides = [];
+      for (const sample of wallSamples) {
+        const same = sides.some(s => Math.abs(dot(s.n, sample.n)) > 0.9999 &&
+          Math.abs(dot(sub(s.p0, sample.p0), s.n)) < tol);
+        if (!same) sides.push(sample);
+      }
+      for (const { wall } of sides) {
+        const matching = sides.filter(s => Math.abs(s.wall - wall) < tol);
+        if (matching.length >= 3 && matching.length > sides.length / 2) {
+          t = wall;
+          break;
+        }
+      }
+    }
     const thick = isFinite(t) ? r1(t) : null;
     let pa_ = r1(Math.max(w, h)), pb_ = r1(Math.min(w, h));
     if (kind === 'channel' && chanWeb) { // высота — поперёк полок (вдоль стенки), полка — по нормали к стенке
@@ -587,7 +667,7 @@
         if (bi >= 0) { keep[bi] = 1; st.push([a, bi], [bi, b]); } }
       return P.filter((_, i) => keep[i]);
     };
-    const view = E.map(e => ({ p: dp3(e.g.pts, 0.05).map(p => [q1(p[0]), q1(p[1]), q1(p[2])]), c: cutOf.has(e) ? cutOf.get(e) : -1 }));
+    const view = profileEdges.map(e => ({ p: dp3(e.g.pts, 0.05).map(p => [q1(p[0]), q1(p[1]), q1(p[2])]), c: cutOf.has(e) ? cutOf.get(e) : -1 }));
     // площадь под покрытие: наружная (грани наружной оболочки) и полная (все грани: снаружи, внутри, торцы)
     const allF = [...F.values()];
     const unknown = allF.some(f => !(f.area > 0) && f.pts.length > 2);
@@ -602,7 +682,7 @@
       for (const fc of F.values()) { const sf = fc.surf; if (!sf || sf.kind !== 'plane' || !(fc.area > 0) || fc.pts.length < 3) continue;
         const c = Math.abs(dot(norm(sf.n), axis)); if (c < 0.15) continue;
         if (Math.abs(shoelace(hull2(fc.pts.map(to2)))) < 0.98 * hullA) continue;
-        sa = Math.max(sa, fc.area * c); }
+        sa = Math.max(sa, (fc.area + (capAreas.get(fc) || 0)) * c); }
       if (sa > 0 && sa <= hullA * 1.001) prof.area = Math.round(sa * 100) / 100; }
     if (splitTube) {
       // Для прямого сектора площадь детали задают дуги, закупается целая труба.

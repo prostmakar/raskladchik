@@ -86,6 +86,20 @@ function gapCheck(name, bytes, r, K, iges) {
     }
   }
 }
+// Дно короткого паза параллельно стенке. Его отступ не задаёт толщину трубы.
+for (const [width, thickness, inset] of [[60, 4, 0.200001], [60, 4, 3.9], [80, 3, 0.3]]) {
+  const section = S.rect(width, 60, thickness, 2 * thickness);
+  const { bytes } = G.build(section, 235);
+  for (const model of [ST.toModel(bytes), I.toModel(S2.convert(bytes))]) {
+    const pts = [[18, inset, 230], [42, inset, 230], [42, inset, 235], [18, inset, 235]];
+    model.faces.set(-1, {
+      idx: -1, surf: { kind: 'plane', p: pts[0], n: [0, 1, 0], x: [1, 0, 0] },
+      loops: [pts], edges: [{ g: { pts } }]
+    });
+    const r = X.analyzeModel(model);
+    chk(r.prof.t === thickness, `Стенка ${thickness} мм при отступе паза ${inset} мм`);
+  }
+}
 // Труба с продольным вырезом: обе дуги и образующие составляют один рез.
 for (const degrees of [90, 180, 236, 345]) for (const rot of rots) {
   const sweep = degrees * Math.PI / 180;
