@@ -278,7 +278,7 @@
   }
 
   // ---------- main analysis ----------
-  const VER = 5; // номер расчёта: сохранённые детали со старым номером пересчитываются по исходному файлу
+  const VER = 6; // номер расчёта: сохранённые детали со старым номером пересчитываются по исходному файлу
   // У монтажного шипа может быть небольшой зазор с обеих сторон стенки.
   // Проецируем его на наружную стенку, сохраняя исходную модель для экспорта.
   function endTabs(faces, axis, tol) {
@@ -433,7 +433,7 @@
           // Маленькая грань паза или шипа не представляет всю стенку.
           if (o.area > 0 && f.area >= o.area / 4) wall = Math.min(wall, d);
         }
-        if (isFinite(wall)) wallSamples.push({ n, p0, wall });
+        if (isFinite(wall)) wallSamples.push({ n, p0, wall, face: o });
       } else if (o.surf.kind === 'cylinder') {
         const a = norm(o.surf.a), c0 = o.surf.p;
         for (const f of faces) if (!f.outer && f.surf && f.surf.kind === 'cylinder' && Math.abs(dot(norm(f.surf.a), a)) > 0.9999) {
@@ -470,6 +470,11 @@
     }
     let kind = 'closed', chanWeb = null;
     if (openGap && !splitTube && isFinite(t)) {
+      // Две широкие перпендикулярные полки подтверждают толщину независимо от мелких пазов.
+      const largest = outerF.reduce((a, f) => Math.max(a, f.area || 0), 0);
+      const main = wallSamples.filter(s => s.face.area >= largest * 0.25);
+      const pair = main.find(a => main.some(b => Math.abs(dot(a.n,b.n)) < 0.001 && Math.abs(a.wall-b.wall) < tol));
+      if (pair && pair.wall > t && pair.wall * 2 < openGap.len) t = pair.wall;
       // торцы полок (кромки шириной ~t у края разрыва) — не режутся отдельно и не входят в путь реза
       const w = 2.6 * t, cyc = x => ((x % PER) + PER) % PER;
       const inRange = (iv, a, b) => { const x0 = cyc(iv[0]), L = iv[1] - iv[0]; const A = cyc(a); const off = cyc(x0 - A); return off + L <= cyc(b - a) + 1e-6; };
@@ -625,6 +630,16 @@
         const Lp = zmax - zmin;
         const leftE = leftEnd, rightE = right;
         const plo = samp.map(q => leftE ? zAt(leftE, q, true) : 0), pro = samp.map(q => rightE ? zAt(rightE, q, false) : Lp);
+        // Узкий шип может попасть между отсчётами. Для неплоского торца с
+        // продольной ступенью резервируем весь выступ, сохраняя другой торец.
+        const stepped = e => e && !planeAt(e) && e.pts.some((p,i) => {
+          if (!i) return false;
+          const d = sub(p,e.pts[i-1]);
+          return len(cross(d,axis)) < 1e-5 && Math.abs(dot(d,axis)) > 1e-4;
+        });
+        const guardL = stepped(leftE), guardR = stepped(rightE);
+        if (guardL) plo.fill(0);
+        if (guardR) pro.fill(Lp);
         // Один связный контур может идти по обеим полкам от начала до конца детали.
         // Стыковка допустима только по двум торцам, покрывающим реальный габарит.
         const shift = Math.min(...plo);
@@ -634,7 +649,7 @@
         const mn = canJoin ? shift : 0;
         const symm = kind === 'channel' || Math.abs(pa_ - pb_) < 0.05;
         if (canJoin) {
-          Object.assign(shape, { L: Math.max(Lp, ...pathRo), sym: 'path', symmetric: symm, lo: pathLo, ro: pathRo });
+          Object.assign(shape, { L: Math.max(Lp, ...pathRo), sym: 'path', guardedL: !!guardL, guardedR: !!guardR, symmetric: symm, lo: pathLo, ro: pathRo });
         } else {
           const { A, B } = shape;
           shape = { ...nestingShape({length: Lp}), A, B };

@@ -101,5 +101,6 @@ console.log('Раскладка 600 деталей 814×84 на 2500×1250 (за
   }
 }
 
+require('./test_nest2d.js');
 console.log(fail ? `\nОшибок: ${fail}` : '\nВсе проверки пройдены');
 process.exit(fail ? 1 : 0);

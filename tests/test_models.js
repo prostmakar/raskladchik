@@ -87,6 +87,17 @@ function gapCheck(name, bytes, r, K, iges) {
   }
 }
 // Дно короткого паза параллельно стенке. Его отступ не задаёт толщину трубы.
+// Узкая выборка глубиной 1 мм на полке не превращает уголок в швеллер.
+{
+  const { bytes } = G.build(S.angle(40,40,4), 526);
+  for (const model of [ST.toModel(bytes), I.toModel(S2.convert(bytes))]) {
+    const pts = [[5,1,520],[15,1,520],[15,1,526],[5,1,526]];
+    model.faces.set(-1,{idx:-1,surf:{kind:'plane',p:pts[0],n:[0,1,0],x:[1,0,0]},loops:[pts],edges:[{g:{pts}}]});
+    const r = X.analyzeModel(model);
+    chk(r.prof.type==='angle' && r.prof.t===4 && r.prof.a===40 && r.prof.b===40, 'Уголок с выборкой 40×40×4');
+    chk(r.contours.filter(c=>c.isEnd).length===2,'Два торца уголка с выборкой');
+  }
+}
 for (const [width, thickness, inset] of [[60, 4, 0.200001], [60, 4, 3.9], [80, 3, 0.3]]) {
   const section = S.rect(width, 60, thickness, 2 * thickness);
   const { bytes } = G.build(section, 235);

@@ -44,6 +44,7 @@ def release_notes():
 def build_page():
     t = read(os.path.join(SRC, 'app.template.html')).replace('__APP_VER__', VERSION).replace('__APP_REPO__', REPO).replace('__APP_NOTES__', release_notes())
     parts = {
+        '/*HOLIDAY*/': read(os.path.join(SRC, 'holiday.js')),
         '/*XTCUT*/': read(os.path.join(SRC, 'xtcut.js')),
         '/*MEDIA*/': read(os.path.join(SRC, 'media.js')),
         '/*CALC*/': read(os.path.join(SRC, 'calc.js')),

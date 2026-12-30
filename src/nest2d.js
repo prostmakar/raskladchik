@@ -197,17 +197,24 @@
       if (!(p.qty > 0) || !p.polys || !p.polys[0] || p.polys[0].length < 3) continue;
       const tol = Math.min(c / 4, 0.2);
       const polys = p.polys.map((P, i) => simplify(P, tol)).filter(P => P.length >= 3);
+      const reduced = polys.length !== p.polys.length || polys.some((P,i) => P.length !== p.polys[i].length);
       const outs = []; const seen = new Set();
       for (const mi of mirrors) for (const a of angles) {
-        const o = orient(polys, a, mi);
-        const holed = buildMask(o.polys, o.w, o.h, c, R, pad, rectMode || !opt.holes, rectMode);
-        const key = holed.nx + 'x' + holed.ny + ':' + holed.rows.map(r => r.join(',')).join(';');
+        // Размеры и положение берём с исходного контура, чтобы сохранить отступ.
+        const o = orient(p.polys, a, mi);
+        if (o.w > W - 2 * margin + 1e-7 || o.h > H - 2 * margin + 1e-7) continue;
+        if (reduced && !rectMode) {
+          const [xx, xy, yx, yy, dx, dy] = o.M;
+          o.polys = polys.map(P => P.map(([x, y]) => [xx*x + yx*y + dx, xy*x + yy*y + dy]));
+        }
+        const holed = buildMask(o.polys, o.w, o.h, c, reduced && !rectMode ? R + tol : R, pad, rectMode || !opt.holes, rectMode);
+        const key = o.w.toFixed(6) + 'x' + o.h.toFixed(6) + ':' + holed.rows.map(r => r.join(',')).join(';');
         if (seen.has(key)) continue; seen.add(key);
         outs.push({ ang: a, mir: mi, o, mask: holed });
       }
       types.push({ p, outs, left: p.qty, area: Math.abs(p.area || polyArea(p.polys[0])), dim: 0, hullArea: Math.abs(polyArea(hull(p.polys[0]))) });
     }
-    for (const t of types) { const o = t.outs[0].o; t.dim = Math.max(o.w, o.h); }
+    for (const t of types) if (t.outs.length) { const o = t.outs[0].o; t.dim = Math.max(o.w, o.h); }
     types.sort((a, b) => b.hullArea - a.hullArea || b.dim - a.dim);
 
     const sheets = []; const unplaced = [];
@@ -244,9 +251,8 @@
           for (const or of t.outs) {
             const m = or.mask, o = or.o;
             // допустимые позиции по отступу от края
-            const gxMin = Math.ceil((margin + pad - pad) / c - 1e-9), gyMin = gxMin;
-            const gxMax = Math.floor((W - margin - o.w) / c + 1e-9), gyMax = Math.floor((H - margin - o.h) / c + 1e-9);
-            // перевод: левый нижний угол детали = gx*c - pad + pad = gx*c  (маска начинается на pad левее детали)
+            const gxMin = 0, gyMin = 0;
+            const gxMax = Math.floor((W - 2 * margin - o.w) / c + 1e-9), gyMax = Math.floor((H - 2 * margin - o.h) / c + 1e-9);
             const bound = best ? { right: best.right, gy: best.gy } : null;
             const key = or; const start = bounds.get(key);
             const f = S.find(m, [gxMin, gxMax], [gyMin, gyMax], bound, start);
@@ -256,7 +262,7 @@
           fitAny = true;
           S.put(best.or.mask, best.gx, best.gy);
           bounds.set(best.or, { right: best.right, gy: best.gy });
-          placed.push(placement(t, best.or, best.gx * c, best.gy * c));
+          placed.push(placement(t, best.or, margin + best.gx * c, margin + best.gy * c));
           cnt.set(t, (cnt.get(t) || 0) + 1);
           t.left--; doneQty++;
           if (progress && (doneQty % 3 === 0)) progress(0.05 + 0.95 * doneQty / totalQty, 'Лист ' + (sheets.reduce((s, x) => s + x.count, 0) + 1) + ': ' + placed.length + ' дет.');
@@ -359,7 +365,7 @@
   function stripSheet(k, qty, BW, BH, gap) {
     const ors = k.ors.slice(0, 2), t = k.t;
     const grid = (or, x0, y0, w, h) => { const a = or.o.w + gap, b = or.o.h + gap, nx = Math.floor(w / a + 1e-9), ny = Math.floor(h / b + 1e-9), out = [];
-      for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) out.push({ k, or, x: x0 + i * a, y: y0 + j * b, w: a, h: b }); return out; };
+      for (let i = 0; i < nx && out.length < qty; i++) for (let j = 0; j < ny && out.length < qty; j++) out.push({ k, or, x: x0 + i * a, y: y0 + j * b, w: a, h: b }); return out; };
     let best = null;
     const take = out => { out = out.slice(0, qty); out.sort((p, q) => p.x - q.x || p.y - q.y); const area = out.length * t.area, usedX = out.reduce((m, r) => Math.max(m, r.x + r.w - gap), 0);
       if (!best || area > best.area + 1e-6 || (Math.abs(area - best.area) <= 1e-6 && usedX < best.usedX - 1e-6)) best = { out, area, usedX }; };
@@ -391,7 +397,7 @@
       const n = Math.min(t.left, rowsMax * colsMax);
       const rows = Math.min(rowsMax, n), cols = Math.ceil(n / rows);
       const score = cols * w; // занятая длина листа
-      if (!best || score < best.score) best = { or, w, h, n, rows, cols, score };
+      if (!best || n > best.n || (n === best.n && score < best.score)) best = { or, w, h, n, rows, cols, score };
     }
     return best;
   }
@@ -405,12 +411,12 @@
     const g = new Uint8Array(nx * ny);
     for (const [x, y] of rects) for (let j = 0; j < ny; j++) { const cy = -pad + (j + 0.5) * c; if (cy < y - R || cy > y + b.h + R) continue; for (let i = 0; i < nx; i++) { const cx = -pad + (i + 0.5) * c; if (cx >= x - R && cx <= x + b.w + R) g[j * nx + i] = 1; } }
     const m = toRows(g, nx, ny);
-    const gxMin = Math.ceil(margin / c - 1e-9), gyMin = gxMin;
-    const gxMax = Math.floor((W - margin - BW) / c + 1e-9), gyMax = Math.floor((H - margin - BH) / c + 1e-9);
+    const gxMin = 0, gyMin = 0;
+    const gxMax = Math.floor((W - 2 * margin - BW) / c + 1e-9), gyMax = Math.floor((H - 2 * margin - BH) / c + 1e-9);
     const f = S.find(m, [gxMin, gxMax], [gyMin, gyMax], null, null);
     if (!f) return null;
     S.put(m, f.gx, f.gy);
-    const X = f.gx * c, Y = f.gy * c;
+    const X = margin + f.gx * c, Y = margin + f.gy * c;
     const items = rects.map(([x, y]) => placement(t, b.or, X + x, Y + y));
     // общие кромки
     let shared = 0; const has = new Set(rects.map(([x, y]) => Math.round(x / b.w) + ':' + Math.round(y / b.h)));
