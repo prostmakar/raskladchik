@@ -278,7 +278,7 @@
   }
 
   // ---------- main analysis ----------
-  const VER = 6; // номер расчёта: сохранённые детали со старым номером пересчитываются по исходному файлу
+  const VER = 7; // номер расчёта: сохранённые детали со старым номером пересчитываются по исходному файлу
   // У монтажного шипа может быть небольшой зазор с обеих сторон стенки.
   // Проецируем его на наружную стенку, сохраняя исходную модель для экспорта.
   function endTabs(faces, axis, tol) {
@@ -363,6 +363,64 @@
     if (g && (g.sym !== 'path' || pathCoversLength(g.lo, g.ro, r.length))) return g;
     return { L: r.length, A: g?.A ?? 1, B: g?.B ?? 1, sym: 'none',
       lo: [0, 0, 0, 0], ro: Array(4).fill(r.length), angL: 90, angR: 90, envelope: true };
+  }
+  // У проката со снятым слоем металла габарит детали меньше исходного.
+  // Восстанавливаем номинал по четырём углам и внутренним стенкам.
+  // Одна дуга или плоскость может состоять из нескольких граней.
+  function stockSection(faces, axis, normal, widths, samples, wall, tol) {
+    const cylinders = faces.filter(f => f.surf?.kind === 'cylinder' &&
+      Math.abs(dot(norm(f.surf.a),axis)) > 1-1e-6);
+    const sameCenter = (a,b) => len(cross(sub(a.p,b.p),axis)) < tol;
+    const corners = [];
+    for (const {outer,surf} of cylinders) {
+      if (!outer) continue;
+      if (corners.length && Math.abs(surf.r-corners[0].r) > tol) return;
+      if (!corners.some(c => sameCenter(c,surf))) corners.push(surf);
+      if (corners.length > 4) return;
+    }
+    if (corners.length !== 4) return;
+    const radius = corners[0].r;
+    const thicknesses = [];
+    let complete = true;
+    for (const c of corners) {
+      const inner = cylinders.filter(f => !f.outer && f.surf.r < radius && sameCenter(c,f.surf));
+      if (!inner.length) complete = false;
+      for (const f of inner) thicknesses.push(c.r-f.surf.r);
+    }
+    // Только четыре подтверждённые пары дуг могут заменить оценку по стенкам.
+    if (complete) {
+      if (thicknesses.some(v => Math.abs(v-thicknesses[0]) >= tol)) return;
+      wall = thicknesses[0];
+    }
+    if (!(wall > 0.2 && wall <= radius + tol)) return;
+    const dirs = [normal, norm(cross(axis,normal))];
+    const spans = [];
+    let intact = 0;
+    const positions = corners.map(() => 0);
+    for (const [i,dir] of dirs.entries()) {
+      const centers = corners.map(c => dot(c.p,dir));
+      const lo = Math.min(...centers), hi = Math.max(...centers);
+      if (hi-lo < 2*tol) return;
+      for (const [k,x] of centers.entries()) {
+        if (hi-x < tol) positions[k] |= 1 << i;
+        else if (x-lo >= tol) return;
+      }
+      const span = hi-lo+2*radius;
+      const pair = samples.filter(s => Math.abs(dot(dir,s.n)) > 0.9999);
+      if (pair.length < 2) return;
+      const offsets = pair.map(s => dot(dir,s.p0));
+      const left = Math.min(...offsets), right = Math.max(...offsets);
+      if (Math.abs(right-left-widths[i]) >= tol) return;
+      for (const [pos,depth] of [[left,left-lo+radius],[right,hi+radius-right]]) {
+        if (depth < -tol || depth > Math.min(0.5,wall/8)+1e-6) return;
+        // Внутренняя плоскость должна касаться соответствующего внутреннего радиуса.
+        if (!pair.some((s,j) => Math.abs(offsets[j]-pos)<tol && Math.abs(s.wall+depth-wall)<tol)) return;
+        if (Math.abs(depth)<tol) intact++;
+      }
+      spans.push(span-widths[i]>tol ? span : widths[i]);
+    }
+    if (new Set(positions).size!==4 || (!complete && intact<3)) return;
+    return { w:spans[0], h:spans[1], wall };
   }
   function analyze(text) { return analyzeModel(fromXT(text)); }
   function analyzeModel(model) {
@@ -563,6 +621,11 @@
           break;
         }
       }
+    }
+    // Меняем только профиль заготовки. Контуры реза, площадь и торцы остаются фактическими.
+    if (kind === 'closed' && op && !splitTube && wallSamples.length >= 4) {
+      const stock = stockSection(faces,axis,norm(op.surf.n),[w,h],wallSamples,t,tol);
+      if (stock) { w = stock.w; h = stock.h; t = stock.wall; }
     }
     const thick = isFinite(t) ? r1(t) : null;
     let pa_ = r1(Math.max(w, h)), pb_ = r1(Math.min(w, h));

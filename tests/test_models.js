@@ -143,5 +143,6 @@ for (const [name, sec, len, opt, exp] of cases) {
   });
   console.log((bad === before ? 'ok  ' : 'НЕ  ') + name);
 }
+require('./test_tube_nominal.js');
 console.log(bad ? `Ошибок: ${bad} из ${n} проверок` : `Все проверки пройдены (${n})`);
 process.exit(bad ? 1 : 0);
